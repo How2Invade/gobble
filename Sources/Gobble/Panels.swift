@@ -1,7 +1,6 @@
 import SwiftUI
 import Combine
 import AppKit
-import UniformTypeIdentifiers
 
 // MARK: - settings
 
@@ -163,7 +162,6 @@ struct ResultCardView: View {
     let shot: Shot
     let url: URL
     let close: () -> Void
-    let save: (ExportFormat) -> Void
     let feed: () -> Void
     let open: () -> Void
     @State private var hover = false
@@ -178,11 +176,7 @@ struct ResultCardView: View {
                 .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
                 .onTapGesture { open() }
             Text(shot.pages > 1 ? "\(shot.kind.label) · \(shot.pages) pages" : shot.kind.label).font(Fonts.hand(12)).foregroundStyle(Ink.graphite)
-            HStack(spacing: 6) {
-                ForEach(ExportFormat.allCases) { f in
-                    Button(f.label) { save(f) }.buttonStyle(SketchButtonStyle(fill: f == .pdf ? Ink.highlighter : Ink.wash.opacity(0.5), seed: f.label.count + 2, size: 12))
-                }
-            }
+            DownloadBar(st: LibraryState.shared, list: [shot], size: 12)
             HStack(spacing: 6) {
                 Button("feed me") { feed() }.buttonStyle(SketchButtonStyle(seed: 31, size: 12))
                 Button("close") { close() }.buttonStyle(SketchButtonStyle(seed: 32, size: 12))
@@ -211,7 +205,6 @@ enum ResultCard {
         let view = ResultCardView(
             shot: shot, url: url,
             close: { dismiss() },
-            save: { f in saveAs(shot, f) },
             feed: { dismiss(); AppController.shared.mascot.show(); AppController.shared.mascot.eat([url], from: p.frame) },
             open: { dismiss(); AppController.shared.showLibrary() })
         let host = NSHostingView(rootView: view)
@@ -241,23 +234,6 @@ enum ResultCard {
         panel = nil
         hovering = false
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.2; p.animator().alphaValue = 0 }, completionHandler: { p.orderOut(nil) })
-    }
-
-    static func saveAs(_ s: Shot, _ f: ExportFormat) {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [f == .pdf ? .pdf : f == .png ? .png : UTType(filenameExtension: "docx") ?? .data]
-        panel.nameFieldStringValue = s.title + "." + f.ext
-        panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
-        NSApp.activate(ignoringOtherApps: true)
-        hovering = true
-        defer { hovering = false }
-        guard panel.runModal() == .OK, let dest = panel.url else { return }
-        do {
-            try Library.shared.export([s], as: f, to: dest)
-            Sound.play("Glass")
-            NSWorkspace.shared.activateFileViewerSelecting([dest])
-            dismiss()
-        } catch { NSLog("export: \(error)") }
     }
 }
 

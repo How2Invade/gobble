@@ -23,10 +23,7 @@ struct PeekView: View {
                     }
                     Spacer(minLength: 12)
                     Button("open") { st.open(shot) }.buttonStyle(SketchButtonStyle(seed: 3, size: 13))
-                    ForEach(ExportFormat.allCases) { f in
-                        Button(f == .docx ? "Word" : f.label) { st.export([shot], f) }
-                            .buttonStyle(SketchButtonStyle(fill: f == .pdf ? Ink.highlighter : Ink.wash.opacity(0.5), seed: f.label.count * 5, size: 13))
-                    }
+                    DownloadBar(st: st, list: [shot], size: 13)
                     Button { st.togglePeek() } label: {
                         Text("×").font(Fonts.hand(22)).frame(width: 34, height: 34).contentShape(Rectangle())
                     }

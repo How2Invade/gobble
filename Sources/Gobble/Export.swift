@@ -346,6 +346,14 @@ enum Exporter {
         return Pixels.stack(scaled)
     }
 
+    /// "name.ext", or "name 2.ext" etc if that's taken
+    static func freeURL(_ dir: URL, _ name: String, _ ext: String) -> URL {
+        var u = dir.appendingPathComponent("\(name).\(ext)")
+        var n = 2
+        while FileManager.default.fileExists(atPath: u.path) { u = dir.appendingPathComponent("\(name) \(n).\(ext)"); n += 1 }
+        return u
+    }
+
     static var stamp: String {
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"

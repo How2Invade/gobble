@@ -5,6 +5,7 @@ import AppKit
 struct BellyView: View {
     @ObservedObject var model: MascotModel
     @ObservedObject var prefs = Prefs.shared
+    @ObservedObject var lib = LibraryState.shared
     let close: () -> Void
     @State private var working = false
     @State private var dragging: URL?
@@ -47,23 +48,17 @@ struct BellyView: View {
                     ChipPicker(options: PDFLayout.allCases.map { ($0, $0.label) }, selection: $prefs.layout)
                 }
                 HStack(spacing: 8) {
-                    Button("spit out PDF") { spit(.pdf) }.buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: 21))
-                    Menu {
-                        Button("PNG (all stacked)") { spit(.png) }
-                        Button("Word doc (.docx)") { spit(.docx) }
-                        Divider()
-                        Button("empty my belly") { withAnimation { model.belly.removeAll() } }
-                    } label: { Text("more").font(Fonts.hand(14)) }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .sketched(radius: 9, fill: Ink.wash.opacity(0.5), seed: 33)
+                    ChipPicker(options: [(.pdf, "PDF"), (.png, "PNG"), (.docx, "Word")], selection: $lib.format)
+                }
+                HStack(spacing: 8) {
+                    Button("spit it out") { spit(lib.format) }.buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: 21))
+                    Button("empty") { withAnimation { model.belly.removeAll() } }.buttonStyle(SketchButtonStyle(seed: 33))
                 }
                 .disabled(working)
             }
         }
         .padding(16)
-        .frame(width: 300, height: 430)
+        .frame(width: 300, height: 480)
         .background(PaperBackground())
         .clipShape(SketchRect(radius: 16, roughness: 1.0, seed: 40))
         .overlay(SketchRect(radius: 16, roughness: 1.4, seed: 41).stroke(Ink.pencil, lineWidth: 2))

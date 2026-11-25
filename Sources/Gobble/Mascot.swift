@@ -656,7 +656,7 @@ final class MascotController {
 
     private func showBelly() {
         if bellyPanel == nil {
-            let p = FloatingPanel(size: CGSize(width: 300, height: 430))
+            let p = FloatingPanel(size: CGSize(width: 300, height: 480))
             p.hasShadow = true
             let host = NSHostingView(rootView: BellyView(model: model, close: { [weak self] in self?.hideBelly() }))
             p.contentView = host

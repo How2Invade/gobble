@@ -105,7 +105,7 @@ enum SelfTest {
         let hm = CaptureHUDModel(); hm.frames = 7; hm.height = 5321; hm.pages = true
         snap(CaptureHUDView(model: hm, stop: {}, cancel: {}), "hud", out)
         let fake = Shot(file: "test.png", kind: .pages, created: Date(), title: "Page Shot test", pages: 4)
-        snap(ResultCardView(shot: fake, url: out.appendingPathComponent("test.png"), close: {}, save: { _ in }, feed: {}, open: {}), "result-card", out)
+        snap(ResultCardView(shot: fake, url: out.appendingPathComponent("test.png"), close: {}, feed: {}, open: {}), "result-card", out)
         snap(LibraryView().frame(width: 1000, height: 700), "library", out)
         let files = ["test.png", "stitch-sticky_header_+_footer.png", "stitch-plain_page.png", "test.pdf"]
         let kinds: [ShotKind] = [.shot, .long, .pages, .gobbled]

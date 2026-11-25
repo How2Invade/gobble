@@ -70,6 +70,9 @@ final class LibraryState: ObservableObject {
     @Published var toast: String?
     @Published var renaming: Shot?
     @Published var peeking: Shot?
+    @Published var format: ExportFormat = ExportFormat(rawValue: UserDefaults.standard.string(forKey: "exportFormat") ?? "") ?? .pdf {
+        didSet { UserDefaults.standard.set(format.rawValue, forKey: "exportFormat") }
+    }
     var anchor: UUID?
     var columns = 4
 
@@ -188,6 +191,24 @@ final class LibraryState: ObservableObject {
         let m = AppController.shared.mascot
         m.show()
         m.eat(list.map { lib.url($0) }, from: nil)
+    }
+
+    /// saves to Downloads in the chosen format, like a browser download
+    @discardableResult
+    func download(_ list: [Shot]) -> Bool {
+        guard !list.isEmpty else { return false }
+        let dir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        let dest = Exporter.freeURL(dir, list.count == 1 ? list[0].title : "Gobble \(Exporter.stamp)", format.ext)
+        do {
+            try lib.export(list, as: format, to: dest)
+        } catch {
+            flash("oops: \(error.localizedDescription)")
+            return false
+        }
+        // bounces the Downloads stack in the Dock
+        DistributedNotificationCenter.default().post(name: Notification.Name("com.apple.DownloadFileFinished"), object: dest.path)
+        Sound.play("Glass")
+        return true
     }
 
     func export(_ list: [Shot], _ f: ExportFormat) {
@@ -665,11 +686,38 @@ struct ShotMenu: View {
         Button(shot.starred ? "unstar" : "star") { targets.forEach { Library.shared.toggleStar($0) } }
         Button("rename…") { st.renaming = shot }.disabled(targets.count > 1)
         Button("copy") { st.copy(targets) }
-        Menu("save as") { ForEach(ExportFormat.allCases) { f in Button(f == .docx ? "Word (.docx)" : f.label) { st.export(targets, f) } } }
+        Menu("save as…") { ForEach(ExportFormat.allCases) { f in Button(f == .docx ? "Word (.docx)" : f.label) { st.export(targets, f) } } }
         Button("feed to Gobble") { st.feed(targets) }
         Button("show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(targets.map { Library.shared.url($0) }) }
         Divider()
         Button("move to Trash") { st.trash(targets) }
+    }
+}
+
+/// pick a format, then download
+struct DownloadBar: View {
+    @ObservedObject var st: LibraryState
+    let list: [Shot]
+    var size: CGFloat = 14
+    @State private var done = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ChipPicker(options: [(.pdf, "PDF"), (.png, "PNG"), (.docx, "Word")], selection: $st.format)
+            Button {
+                guard st.download(list) else { return }
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { done = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { withAnimation { done = false } }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(done ? "✓" : "↓").font(.system(size: size - 1, weight: .semibold))
+                    Text(done ? "in Downloads" : "download")
+                }
+                .contentTransition(.opacity)
+            }
+            .buttonStyle(SketchButtonStyle(fill: done ? Ink.greenPencil.opacity(0.35) : Ink.highlighter, seed: 44, size: size))
+            .accessibilityLabel("download as \(st.format.label)")
+        }
     }
 }
 
@@ -681,9 +729,7 @@ struct ActionBar: View {
         let list = st.selection
         HStack(spacing: 8) {
             Text("\(list.count) picked").font(Fonts.hand(14)).foregroundStyle(Ink.pencil).padding(.horizontal, 6)
-            bar("PDF", fill: Ink.highlighter) { st.export(list, .pdf) }
-            bar("PNG") { st.export(list, .png) }
-            bar("Word") { st.export(list, .docx) }
+            DownloadBar(st: st, list: list)
             divider
             bar("copy") { st.copy(list) }
             bar("feed Gobble") { st.feed(list) }

@@ -83,14 +83,7 @@ final class Library: ObservableObject {
 
     // MARK: adding
 
-    private func uniqueURL(_ name: String, _ ext: String) -> URL {
-        var u = folder.appendingPathComponent("\(name).\(ext)")
-        var n = 2
-        while FileManager.default.fileExists(atPath: u.path) {
-            u = folder.appendingPathComponent("\(name) \(n).\(ext)"); n += 1
-        }
-        return u
-    }
+    private func uniqueURL(_ name: String, _ ext: String) -> URL { Exporter.freeURL(folder, name, ext) }
 
     @discardableResult
     func addImage(_ img: CGImage, kind: ShotKind) throws -> Shot {
