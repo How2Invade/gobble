@@ -242,6 +242,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         w.titleVisibility = .hidden
         w.isReleasedWhenClosed = false
         w.appearance = NSAppearance(named: .aqua)
+        w.collectionBehavior.insert(.moveToActiveSpace) // open on the desktop you're on
         w.contentView = NSHostingView(rootView: view)
         w.center()
         w.setFrameAutosaveName(title)
