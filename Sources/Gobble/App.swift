@@ -48,6 +48,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         hotkey.start()
 
         mascot.onAction = { [weak self] a in self?.perform(a) }
+        buildMainMenu()
 
         updateStatusItem()
         NotificationCenter.default.addObserver(forName: .gobbleMenuBarChanged, object: nil, queue: .main) { [weak self] _ in
@@ -63,7 +64,8 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// opening the app again (from Finder, Spotlight) brings the little guy back
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        mascot.show(at: screenCenter)
+        // clicking the dock icon brings the sketchbook back; opening from Finder/Spotlight calls the little guy
+        if NSApp.activationPolicy() == .regular { showLibrary() } else { mascot.show(at: screenCenter) }
         return false
     }
 
@@ -228,10 +230,12 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: windows
 
-    private func makeWindow<V: View>(_ title: String, _ view: V, size: CGSize, resizable: Bool) -> NSWindow {
+    private func makeWindow<V: View>(_ title: String, _ view: V, size: CGSize, resizable: Bool, custom: NSWindow? = nil) -> NSWindow {
         var style: NSWindow.StyleMask = [.titled, .closable, .fullSizeContentView, .miniaturizable]
         if resizable { style.insert(.resizable) }
-        let w = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: false)
+        let w = custom ?? NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: false)
+        w.styleMask = style
+        w.setContentSize(size)
         w.title = title
         w.titlebarAppearsTransparent = true
         w.titleVisibility = .hidden
@@ -239,7 +243,79 @@ final class AppController: NSObject, NSApplicationDelegate {
         w.appearance = NSAppearance(named: .aqua)
         w.contentView = NSHostingView(rootView: view)
         w.center()
+        w.setFrameAutosaveName(title)
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.windowClosed() }
+        }
         return w
+    }
+
+    // MARK: dock
+
+    /// With a window open Gobble acts like a normal app: dock icon, cmd-tab, menu bar.
+    /// With none open it goes back to living quietly in the background.
+    private func becomeRegularApp() {
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+    }
+
+    private func windowClosed() {
+        DispatchQueue.main.async {
+            let open = [self.libraryWindow, self.settingsWindow, self.onboardingWindow].contains { $0?.isVisible == true }
+            if !open { NSApp.setActivationPolicy(.accessory) }
+        }
+    }
+
+    private func buildMainMenu() {
+        let main = NSMenu()
+        func menu(_ title: String, _ items: [NSMenuItem]) {
+            let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let m = NSMenu(title: title)
+            items.forEach { m.addItem($0) }
+            holder.submenu = m
+            main.addItem(holder)
+        }
+        func item(_ t: String, _ sel: Selector?, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) -> NSMenuItem {
+            let i = NSMenuItem(title: t, action: sel, keyEquivalent: key)
+            i.keyEquivalentModifierMask = mods
+            i.target = target
+            return i
+        }
+        func pick(_ t: String, _ a: DialAction, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let i = item(t, #selector(menuPick(_:)), key, mods, target: self)
+            i.representedObject = a.rawValue
+            return i
+        }
+        menu("Gobble", [
+            item("About Gobble", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            .separator(),
+            pick("Settings…", .settings, ","),
+            .separator(),
+            item("Hide Gobble", #selector(NSApplication.hide(_:)), "h"),
+            item("Quit Gobble", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        menu("File", [
+            pick("Snap an Area", .shot, "1", [.command, .shift]),
+            pick("Long Shot", .long, "2", [.command, .shift]),
+            pick("Page Shot", .pages, "3", [.command, .shift]),
+            .separator(),
+            pick("Sketchbook", .library, "o"),
+            item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
+        ])
+        menu("Edit", [
+            item("Undo", Selector(("undo:")), "z"),
+            item("Redo", Selector(("redo:")), "z", [.command, .shift]),
+            .separator(),
+            item("Cut", #selector(NSText.cut(_:)), "x"),
+            item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Select All", #selector(NSText.selectAll(_:)), "a"),
+        ])
+        menu("Window", [
+            item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item("Zoom", #selector(NSWindow.performZoom(_:)), ""),
+        ])
+        NSApp.mainMenu = main
+        NSApp.windowsMenu = main.items.last?.submenu
     }
 
     func showLibrary() {
@@ -265,6 +341,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func present(_ w: NSWindow?) {
+        becomeRegularApp()
         NSApp.activate(ignoringOtherApps: true)
         w?.makeKeyAndOrderFront(nil)
     }
