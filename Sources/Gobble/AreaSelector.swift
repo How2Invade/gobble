@@ -7,6 +7,13 @@ final class AreaSelector {
     private var continuation: CheckedContinuation<CGRect?, Never>?
     private static var current: AreaSelector?
 
+    /// esc from anywhere. the overlay only gets keys if Gobble is the active app, which macOS doesn't always allow.
+    static func cancel() -> Bool {
+        guard let c = current else { return false }
+        c.finish(nil)
+        return true
+    }
+
     static func pick(hint: String) async -> CGRect? {
         current?.finish(nil)
         let s = AreaSelector()

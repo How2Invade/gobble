@@ -43,6 +43,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
         hotkey.onEscape = { [weak self] in
             guard let self else { return }
+            if AreaSelector.cancel() { return }
             if let s = self.session { s.stop() } else { self.mascot.escape() }
         }
         hotkey.start()

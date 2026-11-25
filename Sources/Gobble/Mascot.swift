@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
+import CoreServices
 
 enum Mood: String { case idle, blink, munch, chomp, happy }
 
@@ -410,7 +411,6 @@ final class MascotController {
         o.y = min(max(o.y, vf.minY - 10), vf.maxY - 370)
         panel.setFrameOrigin(o)
         panel.orderFrontRegardless()
-        panel.makeKey()
         model.dialOpen = false
         model.touch()
         model.greeted = false
@@ -461,6 +461,10 @@ final class MascotController {
             m.addItem(item)
         }
         m.addItem(.separator())
+        let finder = NSMenuItem(title: "eat what's picked in Finder", action: #selector(MenuTarget.fire(_:)), keyEquivalent: "")
+        finder.target = MenuTarget.shared
+        finder.representedObject = { [weak self] in self?.checkFinder(ask: true) } as () -> Void
+        m.addItem(finder)
         let hide = NSMenuItem(title: "tuck away", action: #selector(MenuTarget.fire(_:)), keyEquivalent: "")
         hide.target = MenuTarget.shared
         hide.representedObject = { [weak self] in self?.hide() } as () -> Void
@@ -490,8 +494,7 @@ final class MascotController {
     private func greetOnHover() {
         guard model.hovering, !model.greeted, model.bubble == nil, !model.busyEating, model.offer.isEmpty else { return }
         model.greeted = true
-        let name = Persona.firstName
-        model.say(["hey \(name)!", "what are we grabbing?", "hi \(name) :)", "feed me something", "yo \(name)"].randomElement()!)
+        model.say("hey \(Persona.firstName)!")
     }
 
     func hide() {
@@ -603,24 +606,35 @@ final class MascotController {
 
     private var offerOrigin: CGRect?
 
-    private func checkFinder() {
+    /// Asks Finder what's selected. Runs osascript in its own process so a slow Finder,
+    /// or the "allow Gobble to control Finder?" prompt, can never freeze Gobble.
+    /// On summon it only looks if you already said yes once; `ask` is for the menu item.
+    private func checkFinder(ask: Bool = false) {
+        guard ask || FinderAccess.allowed else { return }
+        let script = """
+        tell application "Finder"
+            set out to ""
+            repeat with i in (get selection)
+                set out to out & POSIX path of (i as alias) & linefeed
+            end repeat
+            try
+                set b to bounds of front window
+                set out to out & "@@" & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b)
+            end try
+            return out
+        end tell
+        """
         DispatchQueue.global(qos: .userInitiated).async {
-            let script = """
-            tell application "Finder"
-                set out to ""
-                repeat with i in (get selection)
-                    set out to out & POSIX path of (i as alias) & linefeed
-                end repeat
-                try
-                    set b to bounds of front window
-                    set out to out & "@@" & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b)
-                end try
-                return out
-            end tell
-            """
-            var err: NSDictionary?
-            let res = NSAppleScript(source: script)?.executeAndReturnError(&err).stringValue ?? ""
-            let parts = res.components(separatedBy: "@@")
+            let p = Process()
+            let pipe = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            p.arguments = ["-e", script]
+            p.standardOutput = pipe
+            p.standardError = FileHandle.nullDevice
+            guard (try? p.run()) != nil else { return }
+            let res = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            p.waitUntilExit()
+            let parts = res.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "@@")
             let urls = parts[0].split(separator: "\n").map { URL(fileURLWithPath: String($0)) }.filter(MascotModel.edible)
             var origin: CGRect?
             if parts.count > 1 {
@@ -628,7 +642,8 @@ final class MascotController {
                 if n.count == 4 { origin = Geo.toCocoa(CGRect(x: n[0], y: n[1], width: n[2] - n[0], height: n[3] - n[1])) }
             }
             DispatchQueue.main.async {
-                guard !urls.isEmpty, self.model.shown else { return }
+                guard self.model.shown else { return }
+                if urls.isEmpty { if ask { self.model.say("nothing picked in Finder") }; return }
                 self.offerOrigin = origin
                 withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { self.model.offer = urls }
             }
@@ -674,6 +689,18 @@ final class MenuTarget: NSObject {
     @objc func fire(_ sender: NSMenuItem) { (sender.representedObject as? () -> Void)?() }
 }
 
+/// Has the user already let Gobble ask Finder things? Checking never shows a prompt.
+enum FinderAccess {
+    static var allowed: Bool {
+        var addr = AEAddressDesc()
+        let id = "com.apple.finder"
+        let made = id.withCString { AECreateDesc(DescType(typeApplicationBundleID), $0, strlen($0), &addr) }
+        guard made == noErr else { return false }
+        defer { AEDisposeDesc(&addr) }
+        return AEDeterminePermissionToAutomateTarget(&addr, AEEventClass(typeWildCard), AEEventID(typeWildCard), false) == noErr
+    }
+}
+
 enum Persona {
     /// "Meet" from "Meet Mangaonkar", or whatever the Mac's owner is called
     static var firstName: String {
@@ -703,18 +730,26 @@ final class FlyOverlay {
         // convert to the overlay's flipped SwiftUI space
         func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - union.minX, y: union.maxY - p.y) }
         let shown = Array(urls.prefix(12))
-        state.items = shown.enumerated().map { i, u in
-            let sx = from.minX + CGFloat.random(in: 0.2...0.8) * from.width
-            let sy = from.minY + CGFloat.random(in: 0.2...0.8) * from.height
-            return FlyItem(id: i, icon: Thumbs.icon(u), start: local(CGPoint(x: sx, y: sy)), end: local(to), delay: Double(i) * 0.07)
+        func finish(after t: Double) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                self.state.items = []
+                self.panel?.orderOut(nil)
+                done()
+            }
         }
-        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if still { state.items = [] } // reduce motion: skip the flying, just eat
-        let total = still ? 0.05 : 0.62 + Double(shown.count) * 0.07
-        DispatchQueue.main.asyncAfter(deadline: .now() + total) {
-            self.state.items = []
-            self.panel?.orderOut(nil)
-            done()
+        // reduce motion: skip the flying, just eat
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { finish(after: 0.05); return }
+        // thumbnails of big files take a moment, so make them off the main thread
+        DispatchQueue.global(qos: .userInitiated).async {
+            let icons = shown.map { Thumbs.icon($0, size: 160) }
+            DispatchQueue.main.async {
+                self.state.items = icons.enumerated().map { i, icon in
+                    let sx = from.minX + CGFloat.random(in: 0.2...0.8) * from.width
+                    let sy = from.minY + CGFloat.random(in: 0.2...0.8) * from.height
+                    return FlyItem(id: i, icon: icon, start: local(CGPoint(x: sx, y: sy)), end: local(to), delay: Double(i) * 0.07)
+                }
+                finish(after: 0.62 + Double(shown.count) * 0.07)
+            }
         }
     }
 }
