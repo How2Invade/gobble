@@ -24,7 +24,7 @@ He's not in your dock. He shows up there only while the sketchbook is open, and 
 
 | key | does |
 | --- | --- |
-| <kbd>space</kbd> | Quick Look, same as Finder |
+| <kbd>space</kbd> | preview, arrows flip through, esc closes |
 | arrows | move around (hold <kbd>shift</kbd> to pick more) |
 | <kbd>return</kbd> | rename |
 | <kbd>⌘O</kbd> / <kbd>⌘↓</kbd> | open |

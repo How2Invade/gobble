@@ -69,6 +69,7 @@ final class LibraryState: ObservableObject {
     @Published var selected: Set<UUID> = []
     @Published var toast: String?
     @Published var renaming: Shot?
+    @Published var peeking: Shot?
     var anchor: UUID?
     var columns = 4
 
@@ -136,16 +137,26 @@ final class LibraryState: ObservableObject {
         }
     }
 
-    /// arrow keys: left/right by one, up/down by a row (or one, in the list)
+    /// arrows: by one, or a row at a time in the grid. In the preview every arrow flips one shot.
     func move(_ dx: Int, _ dy: Int, extend: Bool) {
         let list = shown
         guard !list.isEmpty else { return }
-        let step = mode == .list ? dy : dx + dy * max(columns, 1)
+        let step = peeking != nil ? dx + dy : mode == .list ? dy : dx + dy * max(columns, 1)
         let current = list.firstIndex { $0.id == (anchor ?? list[0].id) } ?? 0
         let next = min(max(current + step, 0), list.count - 1)
         let id = list[next].id
         if extend { selected.insert(id) } else { selected = [id] }
         anchor = id
+        if peeking != nil { withAnimation(.easeInOut(duration: 0.18)) { peeking = list[next] } }
+    }
+
+    func togglePeek() {
+        if peeking != nil { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { peeking = nil }; return }
+        let list = shown
+        guard let s = list.first(where: { $0.id == anchor && selected.contains($0.id) }) ?? selection.first ?? list.first else { return }
+        selected = [s.id]
+        anchor = s.id
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) { peeking = s }
     }
 
     func flash(_ s: String) {
@@ -201,6 +212,8 @@ struct LibraryView: View {
     @ObservedObject var prefs = Prefs.shared
     @State private var newName = ""
     @State private var dropping = false
+    @State private var bob = false
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -218,6 +231,12 @@ struct LibraryView: View {
             if let t = st.toast {
                 Bubble(text: t).padding(.bottom, st.selected.isEmpty ? 22 : 86)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+
+            if let p = st.peeking {
+                PeekView(shot: p, st: st)
+                    .transition(.scale(scale: 0.94).combined(with: .opacity))
+                    .zIndex(5)
             }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: st.selected.isEmpty)
@@ -282,7 +301,11 @@ struct LibraryView: View {
     private var empty: some View {
         VStack(spacing: 12) {
             Spacer()
-            if let f = Art.mascot("blink") { Image(nsImage: f).resizable().aspectRatio(contentMode: .fit).frame(width: 90).opacity(0.85) }
+            if let f = Art.mascot("blink") {
+                Image(nsImage: f).resizable().aspectRatio(contentMode: .fit).frame(width: 90).opacity(0.85)
+                    .offset(y: bob ? -5 : 3)
+                    .onAppear { if !still { withAnimation(.easeInOut(duration: 1.6).repeatForever()) { bob = true } } }
+            }
             Text(st.query.isEmpty ? "nothing here yet" : "couldn't find \"\(st.query)\"").font(Fonts.script(20))
             Text(st.query.isEmpty ? "double tap \(prefs.trigger.label) to call me, or drop pictures right here" : "try fewer words, I also search the text inside shots")
                 .font(Fonts.hand(14)).foregroundStyle(Ink.graphite)
@@ -311,6 +334,8 @@ struct LibraryView: View {
             }
             .padding(.bottom, st.selected.isEmpty ? 30 : 100)
             .padding(.horizontal, 2)
+            .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: st.shown.map(\.id))
+            .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: st.mode)
         }
         .background(GeometryReader { g in Color.clear.onAppear { cols(g.size.width) }.onChange(of: g.size.width) { _, w in cols(w) } })
         .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in importFiles(providers); return true }
@@ -322,6 +347,7 @@ struct LibraryView: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 280), spacing: 18)], alignment: .leading, spacing: 18) {
             ForEach(items) { s in
                 DocCard(shot: s, url: lib.url(s), picked: st.selected.contains(s.id), query: st.query)
+                    .transition(.scale(scale: 0.94).combined(with: .opacity))
                     .contextMenu { ShotMenu(st: st, shot: s) }
             }
         }
@@ -331,6 +357,7 @@ struct LibraryView: View {
         VStack(spacing: 2) {
             ForEach(items) { s in
                 ShotRow(shot: s, url: lib.url(s), picked: st.selected.contains(s.id), query: st.query)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
                     .contextMenu { ShotMenu(st: st, shot: s) }
             }
         }
@@ -554,6 +581,7 @@ struct DocCard: View {
                 if picked {
                     Text("✓").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
                         .frame(width: 24, height: 24).background(Ink.bluePencil, in: Circle()).padding(8)
+                        .transition(.scale(scale: 0.3).combined(with: .opacity))
                 }
             }
             Rectangle().fill(Ink.pencil.opacity(0.12)).frame(height: 1)
@@ -578,6 +606,7 @@ struct DocCard: View {
         .shadow(color: .black.opacity(hover ? 0.12 : 0.04), radius: hover ? 10 : 2, y: hover ? 5 : 1)
         .offset(y: hover ? -2 : 0)
         .animation(.spring(response: 0.25, dampingFraction: 0.8), value: hover)
+        .animation(.spring(response: 0.25, dampingFraction: 0.55), value: picked)
         .overlay(DragOut(shot: shot, hover: $hover))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

@@ -1,13 +1,9 @@
 import AppKit
-import Quartz
 import SwiftUI
 
-/// The sketchbook's window. Owns the keyboard (space, arrows, delete…) and the Quick Look panel,
-/// so it behaves like a Finder window does.
-final class LibraryWindow: NSWindow, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+/// The sketchbook window. Handles the keyboard the way Finder does.
+final class LibraryWindow: NSWindow {
     private var monitor: Any?
-    private var items: [URL] = []
-    private var ids: [UUID] = []
 
     convenience init() {
         self.init(contentRect: CGRect(x: 0, y: 0, width: 980, height: 680),
@@ -15,7 +11,7 @@ final class LibraryWindow: NSWindow, QLPreviewPanelDataSource, QLPreviewPanelDel
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             MainActor.assumeIsolated { self?.key(e) ?? e }
         }
-        // coming back to the window picks up anything changed in Finder meanwhile
+        // pick up anything changed in Finder while we were away
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: self, queue: .main) { _ in
             MainActor.assumeIsolated { Library.shared.sync() }
         }
@@ -23,8 +19,7 @@ final class LibraryWindow: NSWindow, QLPreviewPanelDataSource, QLPreviewPanelDel
 
     deinit { if let m = monitor { NSEvent.removeMonitor(m) } }
 
-    /// AppKit puts the cursor in the first text field when a window opens, which is the search box.
-    /// Then space types a space instead of opening Quick Look. Start with nothing focused instead.
+    // AppKit focuses the search box on open, which would swallow space
     override func makeKeyAndOrderFront(_ sender: Any?) {
         super.makeKeyAndOrderFront(sender)
         DispatchQueue.main.async { if self.firstResponder is NSText, LibraryState.shared.query.isEmpty { self.makeFirstResponder(nil) } }
@@ -32,40 +27,33 @@ final class LibraryWindow: NSWindow, QLPreviewPanelDataSource, QLPreviewPanelDel
 
     @MainActor private var st: LibraryState { LibraryState.shared }
 
-    private var quickLookOpen: Bool { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
-
-    // MARK: keys
-
     @MainActor private func key(_ e: NSEvent) -> NSEvent? {
-        let ql = quickLookOpen ? QLPreviewPanel.shared() : nil
-        // while Quick Look is up it handles its own arrows; space or esc closes it
-        if let ql, e.window === ql {
-            if e.keyCode == 49 || e.keyCode == 53 { ql.orderOut(nil); return nil }
-            return e
-        }
         guard e.window === self, attachedSheet == nil else { return e }
-        // typing in the search box: leave the keys alone, unless it's empty and you're browsing
+        // typing in search: hands off, unless it's empty and you're browsing
         if firstResponder is NSText {
-            let browsing = st.query.isEmpty && [49, 123, 124, 125, 126].contains(e.keyCode)
-            if !browsing { return e }
+            guard st.query.isEmpty, [49, 123, 124, 125, 126].contains(e.keyCode) else { return e }
             makeFirstResponder(nil)
         }
 
         let cmd = e.modifierFlags.contains(.command)
         let shift = e.modifierFlags.contains(.shift)
+        let peeking = st.peeking != nil
         switch e.keyCode {
-        case 49: toggleQuickLook(); return nil                                    // space
-        case 51, 117:                                                            // ⌘⌫ moves to Trash, like Finder
-            guard cmd else { return e }
-            st.trash(st.selection); return nil
-        case 123: st.move(-1, 0, extend: shift); refreshQuickLook(); return nil  // ←
-        case 124: st.move(1, 0, extend: shift); refreshQuickLook(); return nil   // →
-        case 125:                                                                // ↓
-            if cmd { st.selection.forEach(st.open) } else { st.move(0, 1, extend: shift); refreshQuickLook() }
+        case 49: st.togglePeek(); return nil                                     // space
+        case 53: if peeking { st.peeking = nil } else { st.selected.removeAll() }; return nil // esc
+        case 123: st.move(-1, 0, extend: shift && !peeking); return nil          // ←
+        case 124: st.move(1, 0, extend: shift && !peeking); return nil           // →
+        case 126: st.move(0, -1, extend: shift && !peeking); return nil          // ↑
+        case 125:                                                                // ↓, ⌘↓ opens
+            if cmd { st.selection.forEach(st.open) } else { st.move(0, 1, extend: shift && !peeking) }
             return nil
-        case 126: st.move(0, -1, extend: shift); refreshQuickLook(); return nil  // ↑
-        case 36, 76: if let s = st.selection.first, st.selection.count == 1 { st.renaming = s }; return nil // return: rename, like Finder
-        case 53: st.selected.removeAll(); return nil                             // esc
+        case 51, 117:                                                            // ⌘⌫ to Trash
+            guard cmd else { return e }
+            st.peeking = nil
+            st.trash(st.selection); return nil
+        case 36, 76:                                                             // return renames
+            if !peeking, let s = st.selection.first, st.selection.count == 1 { st.renaming = s }
+            return nil
         default: break
         }
         if cmd, let c = e.charactersIgnoringModifiers?.lowercased() {
@@ -73,68 +61,11 @@ final class LibraryWindow: NSWindow, QLPreviewPanelDataSource, QLPreviewPanelDel
             case "a": st.selected = Set(st.shown.map(\.id)); return nil
             case "o": st.selection.forEach(st.open); return nil
             case "c": if !st.selection.isEmpty { st.copy(st.selection); return nil }
-            case "f": makeFirstResponder(nil); NotificationCenter.default.post(name: .gobbleFocusSearch, object: nil); return nil
+            case "f": st.peeking = nil; NotificationCenter.default.post(name: .gobbleFocusSearch, object: nil); return nil
             default: break
             }
         }
         return e
-    }
-
-    // MARK: Quick Look
-
-    @MainActor func toggleQuickLook() {
-        guard let panel = QLPreviewPanel.shared() else { return }
-        if quickLookOpen { panel.orderOut(nil); return }
-        guard !st.shown.isEmpty else { return }
-        if st.selected.isEmpty, let first = st.shown.first { st.selected = [first.id]; st.anchor = first.id }
-        panel.makeKeyAndOrderFront(nil)
-    }
-
-    @MainActor private func loadItems(_ panel: QLPreviewPanel) {
-        let list = st.shown
-        items = list.map { Library.shared.url($0) }
-        ids = list.map(\.id)
-        panel.reloadData()
-        if let a = st.anchor ?? st.selection.first?.id, let i = ids.firstIndex(of: a) { panel.currentPreviewItemIndex = i }
-    }
-
-    @MainActor private func refreshQuickLook() {
-        guard quickLookOpen, let panel = QLPreviewPanel.shared() else { return }
-        loadItems(panel)
-    }
-
-    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
-
-    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        panel.dataSource = self
-        panel.delegate = self
-        MainActor.assumeIsolated { loadItems(panel) }
-    }
-
-    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        panel.dataSource = nil
-        panel.delegate = nil
-    }
-
-    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { items.count }
-
-    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
-        items.indices.contains(index) ? items[index] as NSURL : nil
-    }
-
-    /// arrows inside Quick Look move the selection in the sketchbook too
-    func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
-        if event.type == .keyDown {
-            DispatchQueue.main.async {
-                let i = panel.currentPreviewItemIndex
-                guard self.ids.indices.contains(i) else { return }
-                MainActor.assumeIsolated {
-                    self.st.selected = [self.ids[i]]
-                    self.st.anchor = self.ids[i]
-                }
-            }
-        }
-        return false
     }
 }
 
