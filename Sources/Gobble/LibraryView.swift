@@ -277,11 +277,7 @@ struct LibraryView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 16) {
-            GreetingFace()
-            VStack(alignment: .leading, spacing: 2) {
-                Text("hey \(Persona.firstName)").font(Fonts.script(30)).foregroundStyle(Ink.pencil)
-                Text(subtitle).font(Fonts.hand(14)).foregroundStyle(Ink.graphite)
-            }
+            Greeting(subtitle: subtitle)
             Spacer(minLength: 20)
             SearchBox(text: $st.query)
         }
@@ -415,56 +411,32 @@ struct LibraryView: View {
 
 // MARK: - pieces
 
-/// Your face in the corner. Hover and it says hi, comic style.
-struct GreetingFace: View {
+/// Your face and "hey Meet". Hover the face: it smiles and the name gets highlighted.
+struct Greeting: View {
+    let subtitle: String
     @State private var hover = false
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
+        HStack(alignment: .center, spacing: 16) {
             Image(nsImage: Art.mascot(hover ? "happy" : "idle") ?? NSImage())
                 .resizable().aspectRatio(contentMode: .fit).frame(width: 62)
-                .rotationEffect(.degrees(hover && !still ? -8 : 0))
+                .rotationEffect(.degrees(hover && !still ? -8 : 0), anchor: .bottom)
                 .scaleEffect(hover && !still ? 1.08 : 1)
-                .animation(.spring(response: 0.3, dampingFraction: 0.45), value: hover)
-                .onHover { h in withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { hover = h } }
-                .accessibilityLabel("Gobble")
-            if hover {
-                ComicBubble(text: "hey \(Persona.firstName)!")
-                    .offset(x: 70, y: -16)
-                    .transition(.scale(scale: 0.3, anchor: .leading).combined(with: .opacity))
-                    .zIndex(1)
-                    .allowsHitTesting(false)
+                .onHover { h in withAnimation(.spring(response: 0.35, dampingFraction: 0.5)) { hover = h } }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("hey \(Persona.firstName)").font(Fonts.script(30)).foregroundStyle(Ink.pencil)
+                    .background(alignment: .bottomLeading) {
+                        GeometryReader { g in
+                            Capsule().fill(Ink.highlighter.opacity(0.7))
+                                .frame(width: hover ? g.size.width + 8 : 0, height: 12)
+                                .offset(x: -4, y: g.size.height - 16)
+                        }
+                    }
+                Text(subtitle).font(Fonts.hand(14)).foregroundStyle(Ink.graphite)
             }
         }
-        .frame(width: 62, height: 68, alignment: .topLeading)
-        .zIndex(10)
-    }
-}
-
-/// Speech bubble with a little tail pointing back at whoever's talking.
-struct ComicBubble: View {
-    let text: String
-    var body: some View {
-        Text(text)
-            .font(Fonts.hand(14))
-            .foregroundStyle(Ink.pencil)
-            .fixedSize()
-            .padding(.horizontal, 14).padding(.vertical, 8)
-            .background(BubbleShape().fill(Color.white))
-            .overlay(BubbleShape().stroke(Ink.pencil, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round)))
-            .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
-    }
-}
-
-struct BubbleShape: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path(roundedRect: r, cornerRadius: 14)
-        // tail on the left, pointing down-left at the face
-        p.move(to: CGPoint(x: r.minX + 6, y: r.maxY - 14))
-        p.addLine(to: CGPoint(x: r.minX - 12, y: r.maxY + 4))
-        p.addLine(to: CGPoint(x: r.minX + 20, y: r.maxY - 1))
-        return p
     }
 }
 

@@ -126,7 +126,7 @@ enum SelfTest {
             }
         }.frame(width: 900).padding(30).background(PaperBackground())
         snap(rows, "rows", out)
-        snap(HStack(spacing: 90) { Image(nsImage: Art.mascot("happy")!).resizable().frame(width: 62, height: 68); ComicBubble(text: "hey \(Persona.firstName)!") }.padding(40).background(PaperBackground()), "greeting", out)
+        snap(Greeting(subtitle: "12 things in your sketchbook").padding(40).background(PaperBackground()), "greeting", out)
 
         try? report.joined(separator: "\n").write(to: out.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
     }
