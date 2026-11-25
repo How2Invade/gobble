@@ -1,5 +1,6 @@
 import AppKit
 import Quartz
+import SwiftUI
 
 /// The sketchbook's window. Owns the keyboard (space, arrows, delete…) and the Quick Look panel,
 /// so it behaves like a Finder window does.
@@ -122,4 +123,115 @@ final class LibraryWindow: NSWindow, QLPreviewPanelDataSource, QLPreviewPanelDel
 
 extension Notification.Name {
     static let gobbleFocusSearch = Notification.Name("gobbleFocusSearch")
+}
+
+// MARK: - dragging shots out
+
+/// Sits on top of a card. Clicks select (double click opens), dragging carries the file(s) out:
+/// to the Trash, Finder, Mail, Slack, his face, anywhere that takes files.
+struct DragOut: NSViewRepresentable {
+    let shot: Shot
+    @Binding var hover: Bool
+    func makeNSView(context: Context) -> DragOutView { let v = DragOutView(); v.shot = shot; v.onHover = { hover = $0 }; return v }
+    func updateNSView(_ v: DragOutView, context: Context) { v.shot = shot; v.onHover = { hover = $0 } }
+}
+
+final class DragOutView: NSView, NSDraggingSource {
+    var shot: Shot?
+    var onHover: (Bool) -> Void = { _ in }
+    private var down: NSEvent?
+    private var dragging = false
+    private var carried: [URL] = []
+    private var tracking: NSTrackingArea?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // right click (or ctrl-click) falls through to the card's menu
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if let e = NSApp.currentEvent, e.type == .rightMouseDown || (e.type == .leftMouseDown && e.modifierFlags.contains(.control)) { return nil }
+        return super.hitTest(point)
+    }
+
+    override func updateTrackingAreas() {
+        if let t = tracking { removeTrackingArea(t) }
+        let t = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(t)
+        tracking = t
+    }
+    override func mouseEntered(with e: NSEvent) { onHover(true) }
+    override func mouseExited(with e: NSEvent) { onHover(false) }
+
+    override func mouseDown(with e: NSEvent) { down = e; dragging = false }
+
+    override func mouseDragged(with e: NSEvent) {
+        guard let d = down, !dragging else { return }
+        let a = d.locationInWindow, b = e.locationInWindow
+        guard hypot(a.x - b.x, a.y - b.y) > 4 else { return }
+        dragging = true
+        MainActor.assumeIsolated { startDrag(d) }
+    }
+
+    override func mouseUp(with e: NSEvent) {
+        defer { down = nil }
+        guard !dragging, let s = shot else { return }
+        MainActor.assumeIsolated {
+            let st = LibraryState.shared
+            if e.clickCount >= 2 { st.open(s) } else { st.click(s) }
+        }
+    }
+
+    @MainActor private func startDrag(_ e: NSEvent) {
+        guard let s = shot else { return }
+        let st = LibraryState.shared
+        // dragging something that isn't picked drags just that one
+        if !st.selected.contains(s.id) { st.selected = [s.id]; st.anchor = s.id }
+        let list = st.selection
+        carried = list.map { Library.shared.url($0) }
+        let p = convert(e.locationInWindow, from: nil)
+        let items: [NSDraggingItem] = carried.enumerated().map { i, u in
+            let item = NSDraggingItem(pasteboardWriter: u as NSURL)
+            let img = Thumbs.icon(u, size: 240)
+            let scale = min(130 / max(img.size.width, 1), 130 / max(img.size.height, 1), 1)
+            let size = CGSize(width: img.size.width * scale, height: img.size.height * scale)
+            let o = CGFloat(min(i, 4)) * 6
+            item.setDraggingFrame(CGRect(x: p.x - size.width / 2 + o, y: p.y - size.height / 2 - o, width: size.width, height: size.height), contents: img)
+            return item
+        }
+        guard !items.isEmpty else { return }
+        let session = beginDraggingSession(with: items, event: e, source: self)
+        session.animatesToStartingPositionsOnCancelOrFail = true
+        session.draggingFormation = .pile
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? [.copy, .move, .delete, .generic] : [.copy, .generic]
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        let urls = carried
+        carried = []
+        dragging = false
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                let fm = FileManager.default
+                if operation == .delete {
+                    // dropped on the Trash: if nobody moved them yet, we do it
+                    for u in urls where fm.fileExists(atPath: u.path) { try? fm.trashItem(at: u, resultingItemURL: nil) }
+                }
+                let gone = urls.filter { !fm.fileExists(atPath: $0.path) }.count
+                Library.shared.sync()
+                if gone > 0 {
+                    LibraryState.shared.selected.removeAll()
+                    Sound.play("Pop")
+                    LibraryState.shared.flash(gone == 1 ? "tossed it" : "tossed \(gone)")
+                }
+            }
+        }
+    }
 }

@@ -300,8 +300,6 @@ struct LibraryView: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 280), spacing: 18)], alignment: .leading, spacing: 18) {
             ForEach(items) { s in
                 DocCard(shot: s, url: lib.url(s), picked: st.selected.contains(s.id), query: st.query)
-                    .onTapGesture(count: 2) { st.open(s) }
-                    .onTapGesture { st.click(s) }
                     .contextMenu { ShotMenu(st: st, shot: s) }
             }
         }
@@ -311,8 +309,6 @@ struct LibraryView: View {
         VStack(spacing: 2) {
             ForEach(items) { s in
                 ShotRow(shot: s, url: lib.url(s), picked: st.selected.contains(s.id), query: st.query)
-                    .onTapGesture(count: 2) { st.open(s) }
-                    .onTapGesture { st.click(s) }
                     .contextMenu { ShotMenu(st: st, shot: s) }
             }
         }
@@ -573,9 +569,10 @@ struct DocCard: View {
         .shadow(color: .black.opacity(hover ? 0.12 : 0.04), radius: hover ? 10 : 2, y: hover ? 5 : 1)
         .offset(y: hover ? -2 : 0)
         .animation(.spring(response: 0.25, dampingFraction: 0.8), value: hover)
-        .onHover { hover = $0 }
+        .overlay(DragOut(shot: shot, hover: $hover))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityAction { LibraryState.shared.click(shot) }
         .accessibilityLabel("\(shot.title), \(shot.meta)")
         .accessibilityAddTraits(picked ? [.isSelected, .isButton] : .isButton)
     }
@@ -611,9 +608,10 @@ struct ShotRow: View {
         }
         .padding(.horizontal, 10).frame(height: 54)
         .background(picked ? Ink.bluePencil.opacity(0.14) : hover ? Ink.wash.opacity(0.35) : .clear, in: RoundedRectangle(cornerRadius: 8))
-        .onHover { hover = $0 }
+        .overlay(DragOut(shot: shot, hover: $hover))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+        .accessibilityAction { LibraryState.shared.click(shot) }
         .accessibilityLabel("\(shot.title), \(shot.meta)")
         .accessibilityAddTraits(picked ? [.isSelected, .isButton] : .isButton)
     }
