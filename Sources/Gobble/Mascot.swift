@@ -40,7 +40,10 @@ final class MascotModel: ObservableObject {
     @Published var dropTargeted = false { didSet { refreshMood() } }
     @Published var offer: [URL] = []      // finder selection waiting for a yes
     @Published var hovering = false
+    @Published var pressed = false
+    @Published var boing = 0              // bumps every click, drives the little bounce
     var busyEating = false
+    var greeted = false
     var lastTouch = Date()
 
     func touch() { lastTouch = Date() }
@@ -69,13 +72,14 @@ final class MascotModel: ObservableObject {
 struct MascotFace: View {
     @ObservedObject var model: MascotModel
     var size: CGFloat = 104
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.14)) { ctx in
             let tick = Int(ctx.date.timeIntervalSinceReferenceDate / 0.14)
             // "line boil": the drawing shivers a tiny bit, like a hand-drawn cartoon
-            let wob = [(-0.7, 1.0, 0.0), (0.5, 1.006, 0.4), (0.1, 0.996, -0.3)][tick % 3]
-            let bob = sin(ctx.date.timeIntervalSinceReferenceDate * 2.2) * 2.5
+            let wob = still ? (0.0, 1.0, 0.0) : [(-0.7, 1.0, 0.0), (0.5, 1.006, 0.4), (0.1, 0.996, -0.3)][tick % 3]
+            let bob = still ? 0 : sin(ctx.date.timeIntervalSinceReferenceDate * 2.2) * 2.5
             Group {
                 if let img = Art.mascot(model.mood.rawValue) {
                     Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
@@ -89,6 +93,14 @@ struct MascotFace: View {
             .offset(x: wob.2, y: model.dialOpen ? 0 : bob)
             .shadow(color: .black.opacity(0.18), radius: 6, y: 4)
         }
+        // squish while pressed, boing when let go
+        .scaleEffect(x: model.pressed ? 1.08 : 1, y: model.pressed ? 0.88 : 1, anchor: .bottom)
+        .keyframeAnimator(initialValue: 1.0, trigger: model.boing) { v, scale in v.scaleEffect(scale) } keyframes: { _ in
+            SpringKeyframe(1.12, duration: 0.12)
+            SpringKeyframe(0.96, duration: 0.12)
+            SpringKeyframe(1.0, duration: 0.2)
+        }
+        .animation(.spring(response: 0.18, dampingFraction: 0.5), value: model.pressed)
     }
 }
 
@@ -144,44 +156,49 @@ struct DialIcon: View {
 
 struct DialButton: View {
     let action: DialAction
+    let number: Int
     let open: Bool
     let badge: Int
     let tap: () -> Void
     @State private var hover = false
-    let radius: CGFloat = 112
+    @Environment(\.accessibilityReduceMotion) private var still
+    let radius: CGFloat = 120
 
     var body: some View {
         let a = action.angle * .pi / 180
         Button(action: tap) {
-            ZStack {
-                SketchCircle(seed: Int(action.angle) + 200).fill(hover ? Ink.highlighter : Ink.paper)
-                SketchCircle(seed: (Int(action.angle) + 200) + 3).stroke(Ink.pencil, style: .init(lineWidth: 1.8, lineCap: .round))
-                DialIcon(action: action).frame(width: 34, height: 34)
-                if badge > 0 {
-                    Text("\(badge)").font(Fonts.hand(11)).foregroundStyle(Ink.pencil)
-                        .frame(width: 20, height: 20)
-                        .background(SketchCircle(seed: 2).fill(Ink.redPencil.opacity(0.85)))
-                        .overlay(SketchCircle(seed: 5).stroke(Ink.pencil, lineWidth: 1.2))
-                        .offset(x: 18, y: -18)
+            VStack(spacing: 3) {
+                ZStack {
+                    SketchCircle(seed: Int(action.angle) + 200).fill(hover ? Ink.highlighter : Ink.paper)
+                    SketchCircle(seed: Int(action.angle) + 203).stroke(Ink.pencil, style: .init(lineWidth: 1.9, lineCap: .round))
+                    DialIcon(action: action).frame(width: 36, height: 36)
+                    if badge > 0 {
+                        Text("\(badge)").font(Fonts.hand(12)).foregroundStyle(.white)
+                            .frame(width: 22, height: 22)
+                            .background(SketchCircle(seed: 2).fill(Ink.redPencil))
+                            .offset(x: 21, y: -21)
+                    }
                 }
-            }
-            .frame(width: 50, height: 50)
-            .overlay(alignment: .bottom) {
-                Text(action.label).font(Fonts.hand(12)).foregroundStyle(Ink.pencil)
+                .frame(width: 56, height: 56)
+                Text("\(number) · \(action.label)")
+                    .font(Fonts.hand(12))
+                    .foregroundStyle(Ink.pencil)
                     .fixedSize()
-                    .padding(.horizontal, 6)
-                    .background(Ink.paper.opacity(0.9), in: Capsule())
-                    .offset(y: 22)
-                    .opacity(hover ? 1 : 0)
+                    .padding(.horizontal, 7).padding(.vertical, 1)
+                    .background(Ink.paper.opacity(0.95), in: Capsule())
+                    .overlay(Capsule().stroke(Ink.pencil.opacity(hover ? 0.6 : 0.2), lineWidth: 1))
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(action.label)
+        .accessibilityHint("shortcut \(number)")
         .onHover { hover = $0 }
-        .scaleEffect(open ? (hover ? 1.12 : 1) : 0.2)
+        .allowsHitTesting(open)
+        .scaleEffect(open ? (hover ? 1.1 : 1) : 0.2)
         .opacity(open ? 1 : 0)
-        .offset(x: open ? cos(a) * radius : 0, y: open ? sin(a) * radius : 0)
-        .rotationEffect(.degrees(hover ? -4 : 0))
-        .animation(.spring(response: 0.38, dampingFraction: 0.62).delay(open ? Double(DialAction.allCases.firstIndex(of: action)!) * 0.03 : 0), value: open)
+        .offset(x: open ? cos(a) * radius : 0, y: open ? sin(a) * radius + 10 : 0)
+        .animation(still ? .none : .spring(response: 0.38, dampingFraction: 0.62).delay(open ? Double(number - 1) * 0.03 : 0), value: open)
         .animation(.spring(response: 0.2), value: hover)
     }
 }
@@ -202,56 +219,34 @@ struct Bubble: View {
 struct MascotView: View {
     @ObservedObject var model: MascotModel
     let act: (DialAction) -> Void
-    let eat: ([URL]) -> Void
     let acceptOffer: (Bool) -> Void
-    let moveBy: (CGPoint) -> Void
-    let dragEnded: () -> Void
-
-    @State private var dragOrigin: CGPoint?
+    var face: FaceHandlers = FaceHandlers()
 
     var body: some View {
         ZStack {
-            ForEach(DialAction.allCases) { a in
-                DialButton(action: a, open: model.dialOpen, badge: a == .belly ? model.belly.count : 0) { act(a) }
+            ForEach(Array(DialAction.allCases.enumerated()), id: \.element) { i, a in
+                DialButton(action: a, number: i + 1, open: model.dialOpen, badge: a == .belly ? model.belly.count : 0) { act(a) }
             }
 
             MascotFace(model: model)
-                .onHover { h in model.hovering = h; model.touch() }
-                .gesture(
-                    DragGesture(minimumDistance: 4, coordinateSpace: .global)
-                        .onChanged { _ in
-                            let m = NSEvent.mouseLocation
-                            if dragOrigin == nil { dragOrigin = m }
-                            moveBy(CGPoint(x: m.x - dragOrigin!.x, y: m.y - dragOrigin!.y))
-                            dragOrigin = m
-                        }
-                        .onEnded { _ in dragOrigin = nil; dragEnded() }
-                )
-                .onTapGesture {
-                    model.touch()
-                    withAnimation { model.dialOpen.toggle() }
-                    Sound.play("Tink")
-                }
-                .onDrop(of: [.fileURL], isTargeted: $model.dropTargeted) { providers in
-                    load(providers)
-                    return true
-                }
+                .overlay(FaceControl(model: model, handlers: face))
 
             if let b = model.bubble {
                 Bubble(text: b)
-                    .offset(y: model.dialOpen ? -170 : -84)
+                    .offset(y: model.dialOpen ? -164 : -88)
                     .transition(.scale(scale: 0.4, anchor: .bottom).combined(with: .opacity))
+                    .allowsHitTesting(false)
             }
 
             if !model.offer.isEmpty && !model.dialOpen {
                 VStack(spacing: 6) {
                     Bubble(text: "eat \(model.offer.count == 1 ? "this file" : "these \(model.offer.count) files")?")
                     HStack(spacing: 8) {
-                        Button("yum!") { acceptOffer(true) }.buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: 4, size: 13))
-                        Button("nah") { acceptOffer(false) }.buttonStyle(SketchButtonStyle(seed: 8, size: 13))
+                        Button("yum!") { acceptOffer(true) }.buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: 4, size: 14))
+                        Button("nah") { acceptOffer(false) }.buttonStyle(SketchButtonStyle(seed: 8, size: 14))
                     }
                 }
-                .offset(y: 100)
+                .offset(y: 104)
                 .transition(.scale(scale: 0.5, anchor: .top).combined(with: .opacity))
             }
         }
@@ -260,19 +255,95 @@ struct MascotView: View {
         .opacity(model.shown ? 1 : 0)
         .animation(.spring(response: 0.42, dampingFraction: 0.58), value: model.shown)
     }
+}
 
-    private func load(_ providers: [NSItemProvider]) {
-        let group = DispatchGroup()
-        var urls: [URL] = []
-        let lock = NSLock()
-        for p in providers {
-            group.enter()
-            _ = p.loadObject(ofClass: URL.self) { u, _ in
-                if let u { lock.lock(); urls.append(u); lock.unlock() }
-                group.leave()
-            }
-        }
-        group.notify(queue: .main) { eat(urls) }
+/// What happens when you click, drag, right-click or drop files on the face.
+struct FaceHandlers {
+    var click: (Int) -> Void = { _ in }
+    var move: (CGPoint) -> Void = { _ in }
+    var moveEnded: () -> Void = {}
+    var drop: ([URL]) -> Void = { _ in }
+    var menu: () -> NSMenu? = { nil }
+}
+
+/// The face's mouse handling lives in AppKit: SwiftUI gestures are flaky in a panel
+/// that never becomes active, and file drops need a real drag destination.
+struct FaceControl: NSViewRepresentable {
+    let model: MascotModel
+    let handlers: FaceHandlers
+    func makeNSView(context: Context) -> FaceView { let v = FaceView(); v.model = model; v.handlers = handlers; return v }
+    func updateNSView(_ v: FaceView, context: Context) { v.model = model; v.handlers = handlers }
+}
+
+final class FaceView: NSView {
+    var model: MascotModel?
+    var handlers = FaceHandlers()
+    private var last: CGPoint = .zero
+    private var start: CGPoint = .zero
+    private var dragging = false
+    private var tracking: NSTrackingArea?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        registerForDraggedTypes([.fileURL])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("Gobble")
+        setAccessibilityHelp("Click to open the menu. Drop pictures or PDFs to feed him.")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    override func updateTrackingAreas() {
+        if let t = tracking { removeTrackingArea(t) }
+        let t = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(t)
+        tracking = t
+    }
+    override func mouseEntered(with e: NSEvent) { Task { @MainActor in model?.hovering = true; model?.touch() } }
+    override func mouseExited(with e: NSEvent) { Task { @MainActor in model?.hovering = false } }
+
+    override func mouseDown(with e: NSEvent) {
+        start = NSEvent.mouseLocation
+        last = start
+        dragging = false
+        Task { @MainActor in model?.pressed = true }
+    }
+    override func mouseDragged(with e: NSEvent) {
+        let m = NSEvent.mouseLocation
+        if !dragging && hypot(m.x - start.x, m.y - start.y) > 3 { dragging = true }
+        guard dragging else { return }
+        handlers.move(CGPoint(x: m.x - last.x, y: m.y - last.y))
+        last = m
+    }
+    override func mouseUp(with e: NSEvent) {
+        Task { @MainActor in model?.pressed = false }
+        if dragging { handlers.moveEnded() } else { handlers.click(e.clickCount) }
+        dragging = false
+    }
+    override func rightMouseDown(with e: NSEvent) {
+        if let m = handlers.menu() { NSMenu.popUpContextMenu(m, with: e, for: self) }
+    }
+    override func accessibilityPerformPress() -> Bool { handlers.click(1); return true }
+
+    // files dragged onto the face
+    private func urls(_ info: NSDraggingInfo) -> [URL] {
+        info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    }
+    override func draggingEntered(_ info: NSDraggingInfo) -> NSDragOperation {
+        let ok = urls(info).contains(where: MascotModel.edible)
+        Task { @MainActor in model?.dropTargeted = true; model?.touch() }
+        return ok ? .copy : .generic
+    }
+    override func draggingUpdated(_ info: NSDraggingInfo) -> NSDragOperation { .copy }
+    override func draggingExited(_ info: NSDraggingInfo?) { Task { @MainActor in model?.dropTargeted = false } }
+    override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
+        let list = urls(info)
+        Task { @MainActor in model?.dropTargeted = false }
+        handlers.drop(list)
+        return !list.isEmpty
     }
 }
 
@@ -307,15 +378,20 @@ final class MascotController {
 
     private func makePanel() -> FloatingPanel {
         let p = FloatingPanel(size: CGSize(width: 380, height: 380))
+        var face = FaceHandlers()
+        face.click = { [weak self] n in self?.clicked(n) }
+        face.move = { [weak self] d in self?.move(by: d) }
+        face.moveEnded = { [weak self] in self?.positionBelly() }
+        face.drop = { [weak self] urls in self?.eat(urls, from: nil) }
+        face.menu = { [weak self] in self?.contextMenu() }
         let view = MascotView(model: model,
                               act: { [weak self] a in self?.handle(a) },
-                              eat: { [weak self] urls in self?.eat(urls, from: nil) },
                               acceptOffer: { [weak self] yes in self?.answerOffer(yes) },
-                              moveBy: { [weak self] d in self?.move(by: d) },
-                              dragEnded: { [weak self] in self?.positionBelly() })
+                              face: face)
         let host = NSHostingView(rootView: view)
         host.frame = CGRect(x: 0, y: 0, width: 380, height: 380)
         p.contentView = host
+        p.becomesKeyOnlyIfNeeded = false // so number keys reach the dial
         return p
     }
 
@@ -329,17 +405,93 @@ final class MascotController {
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main!
         var o = CGPoint(x: mouse.x - 190, y: mouse.y - 190)
         let vf = screen.visibleFrame
-        o.x = min(max(o.x, vf.minX - 60), vf.maxX - 320)
-        o.y = min(max(o.y, vf.minY - 60), vf.maxY - 320)
+        // keep the whole dial on screen
+        o.x = min(max(o.x, vf.minX - 10), vf.maxX - 370)
+        o.y = min(max(o.y, vf.minY - 10), vf.maxY - 370)
         panel.setFrameOrigin(o)
         panel.orderFrontRegardless()
+        panel.makeKey()
         model.dialOpen = false
         model.touch()
+        model.greeted = false
         DispatchQueue.main.async { self.model.shown = true }
         Sound.play("Pop")
         startTimers()
+        startKeys()
         if front?.bundleIdentifier == "com.apple.finder" { checkFinder() }
-        if !model.belly.isEmpty { model.say("\(model.belly.count) in my belly") }
+        if !model.belly.isEmpty {
+            model.say("\(model.belly.count) in my belly")
+        } else if !UserDefaults.standard.bool(forKey: "tappedFace") {
+            model.say("tap me!", for: 4)
+        }
+    }
+
+    // MARK: clicking the face
+
+    private var pokes: [Date] = []
+
+    private func clicked(_ count: Int) {
+        model.touch()
+        model.boing += 1
+        UserDefaults.standard.set(true, forKey: "tappedFace")
+        if count >= 2 {
+            // double click: straight to the sketchbook
+            hide()
+            onAction?(.library)
+            return
+        }
+        Sound.play("Tink")
+        withAnimation { model.dialOpen.toggle() }
+        if model.dialOpen { panel?.makeKey() }
+
+        pokes = pokes.filter { Date().timeIntervalSince($0) < 2 } + [Date()]
+        if pokes.count >= 3 {
+            pokes.removeAll()
+            model.say(["hey!", "that tickles", "boop", "ok ok I'm awake", "stop poking me", "I bite, you know"].randomElement()!)
+        }
+    }
+
+    private func contextMenu() -> NSMenu {
+        let m = NSMenu()
+        for (i, a) in DialAction.allCases.enumerated() {
+            let item = NSMenuItem(title: a.label, action: #selector(MenuTarget.fire(_:)), keyEquivalent: "\(i + 1)")
+            item.keyEquivalentModifierMask = []
+            item.target = MenuTarget.shared
+            item.representedObject = { [weak self] in self?.handle(a) } as () -> Void
+            m.addItem(item)
+        }
+        m.addItem(.separator())
+        let hide = NSMenuItem(title: "tuck away", action: #selector(MenuTarget.fire(_:)), keyEquivalent: "")
+        hide.target = MenuTarget.shared
+        hide.representedObject = { [weak self] in self?.hide() } as () -> Void
+        m.addItem(hide)
+        return m
+    }
+
+    // MARK: keyboard while he's up: 1-6 pick from the dial, space/return opens it, esc tucks away
+
+    private var keyMonitor: Any?
+
+    private func startKeys() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            guard let self, self.model.shown, e.window === self.panel else { return e }
+            if let c = e.charactersIgnoringModifiers, let n = Int(c), n >= 1, n <= DialAction.allCases.count {
+                self.handle(DialAction.allCases[n - 1]); return nil
+            }
+            switch e.keyCode {
+            case 49, 36: self.clicked(1); return nil   // space, return
+            case 53: self.escape(); return nil         // esc
+            default: return e
+            }
+        }
+    }
+
+    private func greetOnHover() {
+        guard model.hovering, !model.greeted, model.bubble == nil, !model.busyEating, model.offer.isEmpty else { return }
+        model.greeted = true
+        let name = Persona.firstName
+        model.say(["hey \(name)!", "what are we grabbing?", "hi \(name) :)", "feed me something", "yo \(name)"].randomElement()!)
     }
 
     func hide() {
@@ -384,7 +536,9 @@ final class MascotController {
         stopTimers()
         let blink = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, self.model.mood == .idle, Double.random(in: 0...1) < 0.12 else { return }
+                guard let self else { return }
+                self.greetOnHover()
+                guard self.model.mood == .idle, Double.random(in: 0...1) < 0.12 else { return }
                 self.model.mood = .blink
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.13) { if self.model.mood == .blink { self.model.mood = .idle } }
             }
@@ -512,6 +666,19 @@ final class MascotController {
     }
 
     private func hideBelly() { bellyPanel?.orderOut(nil) }
+}
+
+/// NSMenuItem wants an @objc target; this runs whatever closure the item carries.
+final class MenuTarget: NSObject {
+    static let shared = MenuTarget()
+    @objc func fire(_ sender: NSMenuItem) { (sender.representedObject as? () -> Void)?() }
+}
+
+enum Persona {
+    /// "Meet" from "Meet Mangaonkar", or whatever the Mac's owner is called
+    static var firstName: String {
+        NSFullUserName().split(separator: " ").first.map(String.init) ?? "there"
+    }
 }
 
 // MARK: - files flying into the mouth

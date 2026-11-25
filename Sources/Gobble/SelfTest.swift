@@ -96,9 +96,9 @@ enum SelfTest {
         model.dialOpen = true
         model.bubble = "nom nom!"
         model.belly = [out.appendingPathComponent("test.png"), out.appendingPathComponent("test.pdf")]
-        snap(MascotView(model: model, act: { _ in }, eat: { _ in }, acceptOffer: { _ in }, moveBy: { _ in }, dragEnded: {}), "mascot-dial", out)
+        snap(MascotView(model: model, act: { _ in }, acceptOffer: { _ in }), "mascot-dial", out)
         let m2 = MascotModel(); m2.shown = true; m2.offer = [out.appendingPathComponent("test.png")]
-        snap(MascotView(model: m2, act: { _ in }, eat: { _ in }, acceptOffer: { _ in }, moveBy: { _ in }, dragEnded: {}), "mascot-offer", out)
+        snap(MascotView(model: m2, act: { _ in }, acceptOffer: { _ in }), "mascot-offer", out)
         snap(BellyView(model: model, close: {}), "belly", out)
         snap(SettingsView(), "settings", out)
         snap(OnboardingView(done: {}), "onboarding", out)
