@@ -416,6 +416,7 @@ struct BubbleShape: Shape {
 
 struct SearchBox: View {
     @Binding var text: String
+    @FocusState private var focused: Bool
     var body: some View {
         HStack(spacing: 8) {
             Canvas { ctx, size in
@@ -426,10 +427,13 @@ struct SearchBox: View {
             }
             .frame(width: 18, height: 18)
             .accessibilityHidden(true)
-            TextField("search, even words inside shots", text: $text)
+            TextField("search, even words inside shots  ⌘F", text: $text)
                 .textFieldStyle(.plain)
                 .font(Fonts.hand(15))
                 .frame(minWidth: 200, idealWidth: 260)
+                .focused($focused)
+                .onExitCommand { focused = false }
+                .onReceive(NotificationCenter.default.publisher(for: .gobbleFocusSearch)) { _ in focused = true }
                 .accessibilityLabel("search")
             if !text.isEmpty {
                 Button { text = "" } label: { Text("×").font(Fonts.hand(18)).frame(width: 28, height: 28).contentShape(Rectangle()) }

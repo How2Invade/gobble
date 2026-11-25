@@ -320,7 +320,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     func showLibrary() {
         Library.shared.sync()
-        if libraryWindow == nil { libraryWindow = makeWindow("Gobble", LibraryView(), size: CGSize(width: 980, height: 680), resizable: true) }
+        if libraryWindow == nil { libraryWindow = makeWindow("Gobble", LibraryView(), size: CGSize(width: 980, height: 680), resizable: true, custom: LibraryWindow()) }
         present(libraryWindow)
     }
 
