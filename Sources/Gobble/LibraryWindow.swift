@@ -23,6 +23,13 @@ final class LibraryWindow: NSWindow, QLPreviewPanelDataSource, QLPreviewPanelDel
 
     deinit { if let m = monitor { NSEvent.removeMonitor(m) } }
 
+    /// AppKit puts the cursor in the first text field when a window opens, which is the search box.
+    /// Then space types a space instead of opening Quick Look. Start with nothing focused instead.
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        super.makeKeyAndOrderFront(sender)
+        DispatchQueue.main.async { if self.firstResponder is NSText, LibraryState.shared.query.isEmpty { self.makeFirstResponder(nil) } }
+    }
+
     @MainActor private var st: LibraryState { LibraryState.shared }
 
     private var quickLookOpen: Bool { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
@@ -37,14 +44,20 @@ final class LibraryWindow: NSWindow, QLPreviewPanelDataSource, QLPreviewPanelDel
             return e
         }
         guard e.window === self, attachedSheet == nil else { return e }
-        // typing in the search box: leave the keys alone
-        if firstResponder is NSText { return e }
+        // typing in the search box: leave the keys alone, unless it's empty and you're browsing
+        if firstResponder is NSText {
+            let browsing = st.query.isEmpty && [49, 123, 124, 125, 126].contains(e.keyCode)
+            if !browsing { return e }
+            makeFirstResponder(nil)
+        }
 
         let cmd = e.modifierFlags.contains(.command)
         let shift = e.modifierFlags.contains(.shift)
         switch e.keyCode {
         case 49: toggleQuickLook(); return nil                                    // space
-        case 51, 117: st.trash(st.selection); return nil                         // delete, forward delete
+        case 51, 117:                                                            // ⌘⌫ moves to Trash, like Finder
+            guard cmd else { return e }
+            st.trash(st.selection); return nil
         case 123: st.move(-1, 0, extend: shift); refreshQuickLook(); return nil  // ←
         case 124: st.move(1, 0, extend: shift); refreshQuickLook(); return nil   // →
         case 125:                                                                // ↓
@@ -171,7 +184,11 @@ final class DragOutView: NSView, NSDraggingSource {
     override func mouseEntered(with e: NSEvent) { onHover(true) }
     override func mouseExited(with e: NSEvent) { onHover(false) }
 
-    override func mouseDown(with e: NSEvent) { down = e; dragging = false }
+    override func mouseDown(with e: NSEvent) {
+        down = e
+        dragging = false
+        if window?.firstResponder is NSText { window?.makeFirstResponder(nil) }
+    }
 
     override func mouseDragged(with e: NSEvent) {
         guard let d = down, !dragging else { return }

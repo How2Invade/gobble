@@ -29,7 +29,7 @@ He's not in your dock. He shows up there only while the sketchbook is open, and 
 | <kbd>return</kbd> | rename |
 | <kbd>⌘O</kbd> / <kbd>⌘↓</kbd> | open |
 | <kbd>⌘C</kbd> | copy |
-| <kbd>delete</kbd> | move to Trash |
+| <kbd>⌘⌫</kbd> | move to Trash |
 | <kbd>⌘A</kbd> | pick everything |
 | <kbd>⌘F</kbd> | search |
 
