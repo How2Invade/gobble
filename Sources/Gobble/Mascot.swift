@@ -78,7 +78,7 @@ struct MascotFace: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 0.14)) { ctx in
             let tick = Int(ctx.date.timeIntervalSinceReferenceDate / 0.14)
-            // "line boil": the drawing shivers a tiny bit, like a hand-drawn cartoon
+            // tiny jitter so the drawing looks alive
             let wob = still ? (0.0, 1.0, 0.0) : [(-0.7, 1.0, 0.0), (0.5, 1.006, 0.4), (0.1, 0.996, -0.3)][tick % 3]
             let bob = still ? 0 : sin(ctx.date.timeIntervalSinceReferenceDate * 2.2) * 2.5
             Group {
@@ -267,8 +267,7 @@ struct FaceHandlers {
     var menu: () -> NSMenu? = { nil }
 }
 
-/// The face's mouse handling lives in AppKit: SwiftUI gestures are flaky in a panel
-/// that never becomes active, and file drops need a real drag destination.
+/// Clicks, drags and file drops on the face. AppKit, because SwiftUI gestures are flaky in a panel.
 struct FaceControl: NSViewRepresentable {
     let model: MascotModel
     let handlers: FaceHandlers
@@ -470,7 +469,7 @@ final class MascotController {
         return m
     }
 
-    // MARK: keyboard while he's up: 1-6 pick from the dial, space/return opens it, esc tucks away
+    // MARK: keys: 1-6 pick, space/return toggles the dial, esc tucks away
 
     private var keyMonitor: Any?
 
@@ -604,9 +603,8 @@ final class MascotController {
 
     private var offerOrigin: CGRect?
 
-    /// Asks Finder what's selected. Runs osascript in its own process so a slow Finder,
-    /// or the "allow Gobble to control Finder?" prompt, can never freeze Gobble.
-    /// On summon it only looks if you already said yes once; `ask` is for the menu item.
+    /// Asks Finder for its selection in a separate process, so it can never freeze Gobble.
+    /// Without `ask` it only runs if access was already granted.
     private func checkFinder(ask: Bool = false) {
         guard ask || FinderAccess.allowed else { return }
         let script = """
@@ -681,13 +679,13 @@ final class MascotController {
     private func hideBelly() { bellyPanel?.orderOut(nil) }
 }
 
-/// NSMenuItem wants an @objc target; this runs whatever closure the item carries.
+/// Runs the closure stored in a menu item.
 final class MenuTarget: NSObject {
     static let shared = MenuTarget()
     @objc func fire(_ sender: NSMenuItem) { (sender.representedObject as? () -> Void)?() }
 }
 
-/// Has the user already let Gobble ask Finder things? Checking never shows a prompt.
+/// Whether Finder access was already granted. Never shows a prompt.
 enum FinderAccess {
     static var allowed: Bool {
         var addr = AEAddressDesc()
@@ -737,7 +735,7 @@ final class FlyOverlay {
         }
         // reduce motion: skip the flying, just eat
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { finish(after: 0.05); return }
-        // thumbnails of big files take a moment, so make them off the main thread
+        // big files take a moment, so make thumbnails off the main thread
         DispatchQueue.global(qos: .userInitiated).async {
             let icons = shown.map { Thumbs.icon($0, size: 160) }
             DispatchQueue.main.async {

@@ -22,7 +22,7 @@ enum Permissions {
 }
 
 /// Watches for a quick double tap of a modifier key (option by default).
-/// A tap only counts if the key went down and up on its own, with nothing typed in between.
+/// A tap counts only if nothing else was pressed with it.
 final class DoubleTapMonitor {
     var onDoubleTap: (() -> Void)?
     var onEscape: (() -> Void)?
@@ -48,7 +48,7 @@ final class DoubleTapMonitor {
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: keys) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { flags($0); return $0 }) { monitors.append(m) }
         if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { keys($0); return $0 }) { monitors.append(m) }
-        // clicking while holding the key (option-click etc) should not count either
+        // option-click is not a tap
         if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
             if self?.isDown == true { self?.dirty = true }
         }) { monitors.append(m) }

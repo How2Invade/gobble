@@ -2,7 +2,7 @@ import AppKit
 import ScreenCaptureKit
 
 enum Geo {
-    /// height of the main display, the one AppKit and CoreGraphics both measure from
+    /// height of the main display, both coordinate systems start from it
     static var primaryHeight: CGFloat { NSScreen.screens.first?.frame.height ?? 0 }
 
     /// AppKit rect (origin bottom-left) -> CoreGraphics rect (origin top-left)
@@ -27,7 +27,7 @@ enum CaptureError: LocalizedError {
     }
 }
 
-/// Grabs pixels from the screen. Gobble's own windows are always left out of the shot.
+/// Screen capture, always leaving Gobble's own windows out.
 final class ScreenCapturer {
     static let shared = ScreenCapturer()
     private var content: SCShareableContent?
@@ -87,13 +87,13 @@ enum WindowList {
 // MARK: - pixel helpers
 
 enum Pixels {
-    /// Copies a region into its own memory so the big source frame can be freed.
+    /// Copies rows into new memory so the full frame can be freed.
     static func copy(_ img: CGImage, top: Int, height: Int) -> CGImage? {
         guard height > 0, let ctx = CGContext(data: nil, width: img.width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                               space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                               bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         else { return nil }
-        // drawing the full image shifted up so only [top, top+height) lands in the context
+        // shift the image so only the wanted rows land in the context
         ctx.draw(img, in: CGRect(x: 0, y: -(img.height - top - height), width: img.width, height: img.height))
         return ctx.makeImage()
     }
@@ -119,7 +119,7 @@ enum Pixels {
     }
 }
 
-/// A frame squashed down to a narrow grayscale strip. Comparing these is way cheaper than comparing full frames.
+/// A frame shrunk to a narrow grayscale strip, cheap to compare.
 struct Signature {
     static let cols = 96
     let rows: Int
@@ -177,7 +177,7 @@ enum Matcher {
     struct Hit { let shift: Int; let score: Double; let samples: Int }
 
     /// How many pixels did content move up between `prev` and `next`?
-    /// Positive = scrolled down the page. Looks only between the fixed header and footer.
+    /// Positive means scrolled down. Ignores sticky headers and footers.
     static func shift(_ prev: Signature, _ next: Signature, top: Int, bottom: Int, allowNegative: Bool, expected: Int?) -> Hit? {
         let h = min(prev.rows, next.rows)
         let band = h - top - bottom
@@ -185,7 +185,7 @@ enum Matcher {
         let minOverlap = max(24, band / 12)
         let maxS = band - minOverlap
 
-        // only rows with something in them are useful. a blank row matches everything.
+        // blank rows match anything, so only compare rows with content
         let textured = (0..<band).filter { next.busy[top + $0] > 24 }
         guard textured.count >= 6 else { return nil }
 
@@ -217,7 +217,7 @@ enum Matcher {
         }
         guard !candidates.isEmpty else { return nil }
         let best = candidates.min { $0.1 < $1.1 }!.1
-        // repeated patterns give several equally good spots, pick the one nearest what we expected
+        // repeating content gives several matches: take the one nearest the expected shift
         let near = candidates.filter { $0.1 <= best + 1.0 }
         let pick = expected.map { e in near.min { abs($0.0 - e) < abs($1.0 - e) }! } ?? near.min { $0.1 < $1.1 }!
 
@@ -232,7 +232,7 @@ enum Matcher {
 
 // MARK: - the scrolling capture
 
-/// Scrolls whatever is under the selected area, grabs a frame every step, and glues the new bits together.
+/// Scrolls the selected area, grabbing a frame each step.
 @MainActor
 final class ScrollSession {
     struct Result {
@@ -256,7 +256,7 @@ final class ScrollSession {
         try await capturer.refresh()
         let scale = capturer.scale(for: rect)
 
-        // park the cursor in the middle of the area so scroll events land on the right thing
+        // scroll events go to whatever is under the cursor
         let cgRect = Geo.toCG(rect)
         let target = CGPoint(x: cgRect.midX, y: cgRect.midY)
         let oldMouse = CGEvent(source: nil)?.location ?? target
@@ -289,7 +289,7 @@ final class ScrollSession {
             case .reversed:
                 direction = -direction
             case .noMatch:
-                // scrolled too far for any overlap. go back and take smaller steps.
+                // no overlap: scroll back and use smaller steps
                 postScroll(-step * direction, at: target)
                 step = max(40, step / 2)
                 _ = try await settledFrame(capturer, first: false)
@@ -309,7 +309,7 @@ final class ScrollSession {
         e.post(tap: .cghidEventTap)
     }
 
-    /// waits for smooth-scroll animations to finish: keeps grabbing until two frames in a row match
+    /// waits for smooth scrolling to settle (two matching frames in a row)
     private func settledFrame(_ c: ScreenCapturer, first: Bool) async throws -> CGImage {
         if !first { try await Task.sleep(nanoseconds: UInt64(Prefs.shared.scrollDelay * 1_000_000_000)) }
         var a = try await c.capture(rect)
@@ -332,7 +332,7 @@ final class ScrollSession {
 }
 
 /// Glues frames of a scrolling area into one tall picture.
-/// Feed it frames in order. It figures out how far each one moved and keeps only the new rows.
+/// Works out how far each frame moved and keeps only the new rows.
 final class Stitcher {
     enum Step: Equatable { case added(Int), noMove, noMatch, reversed }
 
@@ -407,7 +407,7 @@ final class Stitcher {
 // MARK: - pages
 
 enum Paginator {
-    /// Cuts a tall image into page-sized pieces, trying to cut through empty space instead of through a line of text.
+    /// Cuts a tall image into pages, preferring blank rows over text.
     static func cuts(for img: CGImage, pageHeight: Int) -> [(top: Int, height: Int)] {
         guard pageHeight > 50, img.height > pageHeight else { return [(0, img.height)] }
         let sig = Signature(img)
@@ -421,7 +421,7 @@ enum Paginator {
             var bestBusy = Int.max
             var y = ideal
             while y > floor {
-                // a quiet row whose neighbours are also quiet is a safe place to cut
+                // a blank row with blank neighbours is a safe cut
                 let b = sig.busy[y] + (y > 0 ? sig.busy[y - 1] : 0) + (y + 1 < sig.rows ? sig.busy[y + 1] : 0)
                 if b < bestBusy { bestBusy = b; cut = y }
                 if b == 0 { break }

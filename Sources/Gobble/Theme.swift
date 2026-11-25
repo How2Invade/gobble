@@ -55,7 +55,7 @@ struct Wobble {
     }
 }
 
-/// A rounded rectangle that looks drawn by hand. Points along the edge get nudged a little.
+/// Rounded rectangle with slightly jittered edges.
 struct SketchRect: Shape {
     var radius: CGFloat = 12
     var roughness: CGFloat = 1.4
@@ -138,7 +138,7 @@ struct PaperBackground: View {
     }
 }
 
-/// Double pencil outline. Two passes with different seeds is what makes it look hand drawn.
+/// Double pencil outline.
 struct Sketched: ViewModifier {
     var radius: CGFloat = 12
     var fill: Color = .clear
@@ -177,7 +177,7 @@ struct SketchButtonStyle: ButtonStyle {
     }
 }
 
-/// Little sketchy toggle in the style of the ON / OFF switches from the doodle kit.
+/// ON / OFF switch in the doodle style.
 struct SketchToggle: View {
     @Binding var isOn: Bool
     var body: some View {

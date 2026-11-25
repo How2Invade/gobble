@@ -29,7 +29,7 @@ final class LibraryWindow: NSWindow {
 
     @MainActor private func key(_ e: NSEvent) -> NSEvent? {
         guard e.window === self, attachedSheet == nil else { return e }
-        // typing in search: hands off, unless it's empty and you're browsing
+        // leave keys to the search box unless it's empty
         if firstResponder is NSText {
             guard st.query.isEmpty, [49, 123, 124, 125, 126].contains(e.keyCode) else { return e }
             makeFirstResponder(nil)
@@ -75,8 +75,7 @@ extension Notification.Name {
 
 // MARK: - dragging shots out
 
-/// Sits on top of a card. Clicks select (double click opens), dragging carries the file(s) out:
-/// to the Trash, Finder, Mail, Slack, his face, anywhere that takes files.
+/// Overlay on a card: click selects, double click opens, drag carries the files out.
 struct DragOut: NSViewRepresentable {
     let shot: Shot
     @Binding var hover: Bool
@@ -173,7 +172,7 @@ final class DragOutView: NSView, NSDraggingSource {
             MainActor.assumeIsolated {
                 let fm = FileManager.default
                 if operation == .delete {
-                    // dropped on the Trash: if nobody moved them yet, we do it
+                    // dropped on the Trash: move them there if nothing else did
                     for u in urls where fm.fileExists(atPath: u.path) { try? fm.trashItem(at: u, resultingItemURL: nil) }
                 }
                 let gone = urls.filter { !fm.fileExists(atPath: $0.path) }.count

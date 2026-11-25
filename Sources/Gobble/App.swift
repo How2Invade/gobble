@@ -65,7 +65,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// opening the app again (from Finder, Spotlight) brings the little guy back
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        // clicking the dock icon brings the sketchbook back; opening from Finder/Spotlight calls the little guy
+        // dock icon opens the sketchbook, otherwise call the mascot
         if NSApp.activationPolicy() == .regular { showLibrary() } else { mascot.show(at: screenCenter) }
         return false
     }
@@ -253,7 +253,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     // MARK: dock
 
-    /// With a window open Gobble acts like a normal app: dock icon, cmd-tab, menu bar.
+    /// Dock icon and menu bar only while a window is open.
     /// With none open it goes back to living quietly in the background.
     private func becomeRegularApp() {
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }

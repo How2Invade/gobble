@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// `Gobble --selftest <folder>` checks the stitching, page cutting and exports on fake pages,
-/// and renders every screen to a PNG so the UI can be looked at without clicking around.
+/// `./build.sh test`: checks stitching, page cuts and exports on fake pages,
+/// and renders the main screens to PNGs.
 @MainActor
 enum SelfTest {
     static func run(out: URL) {
@@ -139,7 +139,7 @@ enum SelfTest {
         print("✓ snap \(name) \(img.width)x\(img.height)")
     }
 
-    /// a fake web page: lines of "text", boxes, optional empty stretches and identical repeated rows
+    /// fake page: text lines, boxes, gaps and repeated rows
     static func fakePage(width: Int, height: Int, gaps: Bool) -> CGImage {
         let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
@@ -174,7 +174,7 @@ enum SelfTest {
         return ctx.makeImage()!
     }
 
-    /// what the screen would show at a scroll offset, with optional sticky header and footer bars
+    /// the visible part at a scroll offset, with optional sticky header and footer
     static func frame(page: CGImage, offset: Int, view: Int, header: Int, footer: Int) -> CGImage {
         let w = page.width
         let ctx = CGContext(data: nil, width: w, height: view, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,

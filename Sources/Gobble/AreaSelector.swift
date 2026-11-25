@@ -1,13 +1,13 @@
 import AppKit
 
-/// Full-screen overlay: drag to pick an area, or just click a window to take the whole thing.
+/// Full-screen overlay: drag an area or click a window.
 @MainActor
 final class AreaSelector {
     private var windows: [OverlayWindow] = []
     private var continuation: CheckedContinuation<CGRect?, Never>?
     private static var current: AreaSelector?
 
-    /// esc from anywhere. the overlay only gets keys if Gobble is the active app, which macOS doesn't always allow.
+    /// Esc from anywhere, since the overlay can't always get keys itself.
     static func cancel() -> Bool {
         guard let c = current else { return false }
         c.finish(nil)
@@ -53,7 +53,7 @@ final class AreaSelector {
         let c = continuation
         continuation = nil
         if AreaSelector.current === self { AreaSelector.current = nil }
-        // give the window server a beat to actually remove the overlay before anyone captures
+        // let the overlay disappear before anything gets captured
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { c?.resume(returning: r) }
     }
 }
@@ -160,7 +160,7 @@ final class OverlayView: NSView {
     }
 }
 
-/// AppKit versions of the sketchy drawing bits, for places SwiftUI can't reach.
+/// Sketchy drawing for AppKit views.
 enum Doodle {
     static func sketchRect(_ r: CGRect, color: NSColor, width: CGFloat, seed: Int) {
         var rng = Wobble(seed)

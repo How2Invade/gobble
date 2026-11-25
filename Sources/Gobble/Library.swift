@@ -29,7 +29,7 @@ struct Shot: Codable, Identifiable, Hashable {
     var frameHeight: Int?       // one screen's height, so "Screen size" pages match what you saw
 }
 
-/// All captures live as normal files in one folder (Pictures/Gobble by default).
+/// Captures are plain files in one folder, plus a small index for titles, stars and text.
 /// A small index next to them keeps titles, stars and the searchable text.
 @MainActor
 final class Library: ObservableObject {
@@ -56,13 +56,12 @@ final class Library: ObservableObject {
         sync()
     }
 
-    /// picks up files you dropped in the folder yourself and forgets ones you deleted in Finder
+    /// matches the index to what's actually in the folder
     func sync() {
         let fm = FileManager.default
         let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey], options: [.skipsHiddenFiles])) ?? []
         let known = Set(items.map(\.file) + items.compactMap(\.source))
-        // gone from the folder (trashed in Finder, dragged to the Trash): forget it,
-        // and take a page shot's tall picture with it, or it would come back as a new item
+        // files removed outside Gobble; a page shot's tall image goes with it
         let gone = items.filter { !fm.fileExists(atPath: url($0).path) }
         for s in gone { if let src = sourceURL(s) { try? fm.trashItem(at: src, resultingItemURL: nil) } }
         items.removeAll { s in gone.contains { $0.id == s.id } }
@@ -130,7 +129,7 @@ final class Library: ObservableObject {
         return s
     }
 
-    /// a file dropped into the sketchbook window gets copied in (or just indexed, if it already lives here)
+    /// copies a dropped file into the folder
     func importFile(_ u: URL) {
         guard MascotModel.edible(u) || u.pathExtension.lowercased() == "docx" else { return }
         if u.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL { sync(); return }
@@ -179,7 +178,7 @@ final class Library: ObservableObject {
 
     // MARK: export
 
-    /// the pages that make up an item, in whatever page style is set right now
+    /// an item cut into pages with the current page style
     func pageImages(_ s: Shot) -> [CGImage] {
         if let src = sourceURL(s), let tall = Exporter.loadImage(src) {
             return Paginator.pages(from: tall, frameHeight: s.frameHeight ?? Int(CGFloat(tall.width) * 0.62))
@@ -208,8 +207,7 @@ final class Library: ObservableObject {
                 try Exporter.writeCombined(list.flatMap { sources($0) }, to: dest)
             }
         case .png:
-            let imgs = list.compactMap { fullImage($0) }
-            guard let img = imgs.count == 1 ? imgs.first : Pixels.stack(imgs.map { $0 }) else { return }
+            guard let img = Exporter.stackScaled(list.compactMap { fullImage($0) }) else { return }
             try Exporter.writePNG(img, to: dest)
         case .docx:
             try Exporter.writeDOCX(list.flatMap { pageImages($0) }, to: dest)
@@ -245,7 +243,7 @@ final class Library: ObservableObject {
                 for i in 1...min(max(doc.numberOfPages, 1), 12) { if let p = doc.page(at: i), let img = Exporter.render(p) { images.append(img) } }
             }
         } else if let img = Exporter.loadImage(u) {
-            // tall pictures go in chunks so the text isn't squashed to nothing
+            // tall images go in chunks so the text stays readable
             let chunk = max(img.width, 1400)
             var y = 0
             while y < img.height && images.count < 30 {

@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// What Gobble has eaten so far. Reorder, toss things out, then spit it all out as one file.
+/// Eaten files: reorder, remove, export as one file.
 struct BellyView: View {
     @ObservedObject var model: MascotModel
     @ObservedObject var prefs = Prefs.shared
@@ -31,7 +31,7 @@ struct BellyView: View {
                 .frame(maxWidth: .infinity)
                 Spacer()
             } else {
-                Text("drag to reorder · page \(1)–\(model.belly.count)").font(Fonts.hand(11)).foregroundStyle(Ink.graphite)
+                Text("drag to reorder").font(Fonts.hand(11)).foregroundStyle(Ink.graphite)
                 ScrollView {
                     VStack(spacing: 8) {
                         ForEach(Array(model.belly.enumerated()), id: \.element) { i, u in

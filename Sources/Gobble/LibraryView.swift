@@ -9,7 +9,7 @@ enum LibMode: String { case grid, list }
 extension Thumbs {
     private static let covers = NSCache<NSString, NSImage>()
 
-    /// card thumbnail: for long pictures show the top of the page instead of a skinny sliver
+    /// for tall images, the top of the page instead of a thin sliver
     static func cover(_ u: URL) -> NSImage {
         let mod = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970) ?? 0
         let key = "\(u.path)|\(mod)" as NSString
@@ -34,7 +34,7 @@ extension Thumbs {
     }
 }
 
-/// A thumbnail that loads off the main thread, so big long shots never freeze scrolling.
+/// Thumbnail loaded off the main thread.
 struct ThumbView: View {
     let url: URL
     var cover = true   // top of the page for tall shots; false = the whole thing, small
@@ -56,7 +56,7 @@ struct ThumbView: View {
     }
 }
 
-/// Everything the sketchbook window knows: what's searched, filtered, picked.
+/// Search, filter, selection and preview state for the sketchbook.
 @MainActor
 final class LibraryState: ObservableObject {
     static let shared = LibraryState()
@@ -101,7 +101,7 @@ final class LibraryState: ObservableObject {
         return list
     }
 
-    /// grouped like a file app does it: Today, Yesterday, This week, then by month
+    /// Today, Yesterday, This week, then by month
     var sections: [(title: String, items: [Shot])] {
         let list = shown
         guard sort != .name else { return list.isEmpty ? [] : [("A to Z", list)] }
@@ -137,7 +137,7 @@ final class LibraryState: ObservableObject {
         }
     }
 
-    /// arrows: by one, or a row at a time in the grid. In the preview every arrow flips one shot.
+    /// arrow keys: a row at a time in the grid, one at a time in the preview
     func move(_ dx: Int, _ dy: Int, extend: Bool) {
         let list = shown
         guard !list.isEmpty else { return }
@@ -556,7 +556,7 @@ extension Shot {
     }
 }
 
-/// One capture in the grid: a clean page preview with its name underneath.
+/// One capture in the grid.
 struct DocCard: View {
     let shot: Shot
     let url: URL
@@ -654,7 +654,7 @@ struct ShotRow: View {
     }
 }
 
-/// right-click menu for one capture (acts on the whole selection if it's part of it)
+/// right-click menu, acts on the whole selection when the item is part of it
 struct ShotMenu: View {
     @ObservedObject var st: LibraryState
     let shot: Shot

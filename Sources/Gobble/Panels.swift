@@ -293,7 +293,7 @@ struct CaptureHUDView: View {
     }
 }
 
-/// draws a pencil box around the area being captured. click-through, and left out of the capture.
+/// Pencil box around the area being captured. Click-through.
 final class FrameOutline: NSPanel {
     init(around r: CGRect) {
         let f = r.insetBy(dx: -8, dy: -8)

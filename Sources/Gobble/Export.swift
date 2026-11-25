@@ -9,7 +9,7 @@ enum ExportFormat: String, CaseIterable, Identifiable {
     var ext: String { rawValue }
 }
 
-/// One page worth of stuff going into an export: either a picture or a page from an existing PDF.
+/// One page of an export: a picture or a page from a PDF.
 enum PageSource {
     case image(CGImage, scale: CGFloat)
     case pdfPage(CGPDFPage)
@@ -38,7 +38,7 @@ enum Exporter {
                 let content = box.insetBy(dx: m, dy: m)
                 let s = min(content.width / CGFloat(img.width), content.height / CGFloat(img.height))
                 let w = CGFloat(img.width) * s, h = CGFloat(img.height) * s
-                // pinned to the top like a printed page, or centered when each picture gets its own page
+                // top-aligned, or centered for one-per-page
                 let r = CGRect(x: content.midX - w / 2, y: centered ? content.midY - h / 2 : content.maxY - h, width: w, height: h)
                 ctx.interpolationQuality = .high
                 ctx.draw(img, in: r)
@@ -65,12 +65,11 @@ enum Exporter {
         ctx.closePDF()
     }
 
-    /// Puts a pile of files into one PDF the way a person would lay them out.
-    /// flow: pictures stack down the page one after another, a new page only when the current one is full.
-    /// single: one thing per page, centered.
+    /// Several files into one PDF.
+    /// flow: stack down the page, new page when full. single: one centered per page.
     static func writeCombined(_ sources: [PageSource], to url: URL, style: PageStyle = Prefs.shared.pageStyle,
                               margin: CGFloat = CGFloat(Prefs.shared.pageMargin), layout: PDFLayout = Prefs.shared.layout) throws {
-        // a single picture, or no fixed page size: the page is just the picture
+        // one picture or no page size: page = picture
         if style.size == nil || (sources.count == 1 && { if case .image = sources[0] { return true }; return false }()) {
             try writePDF(sources, to: url, style: .screen, margin: 0)
             return
@@ -107,7 +106,7 @@ enum Exporter {
                 if open { ctx.endPDFPage(); open = false }
                 try writeOnePDFPage(p, ctx: ctx, box: box, content: content)
             case .image(let img, let scale):
-                // never blow a small snip up past its real size, shrink big ones to fit the width
+                // shrink to fit the width, never enlarge
                 var ptPerPx = min(content.width / CGFloat(img.width), 1 / scale)
                 if !open { newPage() }
                 let room = y - content.minY
@@ -119,7 +118,7 @@ enum Exporter {
                 }
                 var pieces = [img]
                 if h > content.height {
-                    // too tall for any page: start in the space that's left, carry on over the next pages
+                    // taller than a page: fill the rest of this one, continue on the next
                     var firstPx = Int(room / ptPerPx)
                     if room < content.height * 0.25 { newPage(); firstPx = Int(content.height / ptPerPx) }
                     pieces = []
@@ -136,7 +135,7 @@ enum Exporter {
                     let r = CGRect(x: content.midX - w / 2, y: y - ph, width: w, height: ph)
                     ctx.interpolationQuality = .high
                     ctx.draw(piece, in: r)
-                    // hairline so white screenshots don't melt into the white page
+                    // hairline so white shots stand out from the page
                     ctx.setStrokeColor(CGColor(gray: 0.82, alpha: 1))
                     ctx.setLineWidth(0.5)
                     ctx.stroke(r.insetBy(dx: -0.25, dy: -0.25))
@@ -177,7 +176,7 @@ enum Exporter {
         return out
     }
 
-    /// the page size has to go in as raw CGRect bytes. anything else is silently ignored and you get Letter.
+    /// page size must be raw CGRect bytes, otherwise it's ignored and you get Letter
     static func pageInfo(_ box: CGRect) -> CFDictionary {
         var b = box
         let data = Data(bytes: &b, count: MemoryLayout<CGRect>.size) as CFData
@@ -203,7 +202,7 @@ enum Exporter {
 
     // MARK: DOCX
 
-    /// A .docx is just a zip of a few XML files. One picture per page, sized to fit.
+    /// A .docx is a zip of a few XML files with the pictures inside.
     static func writeDOCX(_ images: [CGImage], to url: URL, style: PageStyle = Prefs.shared.pageStyle, flow: Bool = Prefs.shared.layout == .flow) throws {
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory.appendingPathComponent("gobble-docx-\(UUID().uuidString)")
@@ -270,7 +269,7 @@ enum Exporter {
     // MARK: reading stuff back in
 
     /// Turns any pile of files (pictures, PDFs) into pages.
-    /// Very tall pictures get cut into pages too, so a long screenshot doesn't become one tiny strip.
+    /// Tall pictures are cut into pages.
     static func pages(from urls: [URL]) -> [PageSource] {
         var out: [PageSource] = []
         let p = Prefs.shared
@@ -325,12 +324,14 @@ enum Exporter {
         return CGImageSourceCreateImageAtIndex(src, 0, nil)
     }
 
-    /// screenshots from a retina screen are 2x. guess from size so pages don't come out huge.
+    /// retina screenshots are 2x; guess from the width
     static func imageScale(_ img: CGImage) -> CGFloat { img.width > 1600 ? 2 : 1 }
 
     /// a picture of everything stacked, for "save as PNG" on a pile of files
-    static func tallImage(from urls: [URL]) -> CGImage? {
-        let imgs = images(from: urls)
+    static func tallImage(from urls: [URL]) -> CGImage? { stackScaled(images(from: urls)) }
+
+    /// stacks pictures, scaling them all to the widest one
+    static func stackScaled(_ imgs: [CGImage]) -> CGImage? {
         guard let maxW = imgs.map(\.width).max(), maxW > 0 else { return nil }
         let scaled: [CGImage] = imgs.compactMap { img in
             if img.width == maxW { return img }

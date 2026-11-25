@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import PDFKit
 
-/// Gobble's own preview, inside the sketchbook window. Space opens it, arrows flip, esc closes.
+/// Preview inside the sketchbook window.
 struct PeekView: View {
     let shot: Shot
     @ObservedObject var st: LibraryState
