@@ -126,6 +126,17 @@ final class Library: ObservableObject {
         return s
     }
 
+    /// a file dropped into the sketchbook window gets copied in (or just indexed, if it already lives here)
+    func importFile(_ u: URL) {
+        guard MascotModel.edible(u) || u.pathExtension.lowercased() == "docx" else { return }
+        if u.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL { sync(); return }
+        let dest = uniqueURL(u.deletingPathExtension().lastPathComponent, u.pathExtension)
+        do {
+            try FileManager.default.copyItem(at: u, to: dest)
+            addFile(dest, kind: .other)
+        } catch { NSLog("import: \(error)") }
+    }
+
     func newURL(_ name: String, _ ext: String) -> URL {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return uniqueURL(name, ext)

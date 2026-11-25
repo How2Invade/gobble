@@ -111,14 +111,22 @@ enum SelfTest {
         let kinds: [ShotKind] = [.shot, .long, .pages, .gobbled]
         let cards = HStack(alignment: .top, spacing: 26) {
             ForEach(0..<4, id: \.self) { i in
-                Card(shot: Shot(file: files[i], kind: kinds[i], created: Date(), title: "\(kinds[i].label) \(i + 1)", text: "hello world", starred: i == 1, pages: i == 2 ? 5 : 1),
-                     url: out.appendingPathComponent(files[i]), picked: i == 3, query: i == 0 ? "world" : "")
-                    .frame(width: 210)
+                DocCard(shot: Shot(file: files[i], kind: kinds[i], created: Date(), title: "\(kinds[i].label) \(i + 1)", text: "hello world", starred: i == 1, pages: i == 2 ? 5 : 1),
+                        url: out.appendingPathComponent(files[i]), picked: i == 3, query: i == 0 ? "world" : "")
+                    .frame(width: 230)
             }
         }
         .padding(40)
         .background(PaperBackground())
         snap(cards, "cards", out)
+        let rows = VStack(spacing: 2) {
+            ForEach(0..<4, id: \.self) { i in
+                ShotRow(shot: Shot(file: files[i], kind: kinds[i], created: Date(), title: "\(kinds[i].label) \(i + 1)", starred: i == 1, pages: i == 2 ? 5 : 1),
+                        url: out.appendingPathComponent(files[i]), picked: i == 2, query: "")
+            }
+        }.frame(width: 900).padding(30).background(PaperBackground())
+        snap(rows, "rows", out)
+        snap(HStack(spacing: 90) { Image(nsImage: Art.mascot("happy")!).resizable().frame(width: 62, height: 68); ComicBubble(text: "hey \(Persona.firstName)!") }.padding(40).background(PaperBackground()), "greeting", out)
 
         try? report.joined(separator: "\n").write(to: out.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
     }

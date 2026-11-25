@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 enum LibFilter: String, CaseIterable { case all, shots, long, pages, gobbled, starred }
 enum LibSort: String, CaseIterable { case newest, oldest, name }
+enum LibMode: String { case grid, list }
 
 extension Thumbs {
     private static let covers = NSCache<NSString, NSImage>()
@@ -33,19 +34,25 @@ extension Thumbs {
     }
 }
 
-struct LibraryView: View {
-    @ObservedObject var lib = Library.shared
-    @ObservedObject var prefs = Prefs.shared
-    @State private var query = ""
-    @State private var filter: LibFilter = .all
-    @State private var sort: LibSort = .newest
-    @State private var selected: Set<UUID> = []
-    @State private var preview: Shot?
-    @State private var renaming: Shot?
-    @State private var newName = ""
-    @State private var toast: String?
+/// Everything the sketchbook window knows: what's searched, filtered, picked.
+@MainActor
+final class LibraryState: ObservableObject {
+    static let shared = LibraryState()
+    @Published var query = ""
+    @Published var filter: LibFilter = .all
+    @Published var sort: LibSort = .newest
+    @Published var mode: LibMode = LibMode(rawValue: UserDefaults.standard.string(forKey: "libMode") ?? "") ?? .grid {
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "libMode") }
+    }
+    @Published var selected: Set<UUID> = []
+    @Published var toast: String?
+    @Published var renaming: Shot?
+    var anchor: UUID?
+    var columns = 4
 
-    private var shown: [Shot] {
+    var lib: Library { Library.shared }
+
+    var shown: [Shot] {
         var list = lib.items
         switch filter {
         case .all: break
@@ -71,266 +78,592 @@ struct LibraryView: View {
         return list
     }
 
-    private var selection: [Shot] { lib.items.filter { selected.contains($0.id) } }
-
-    var body: some View {
-        ZStack {
-            PaperBackground().ignoresSafeArea()
-            // notebook margin line
-            HStack { Rectangle().fill(Ink.redPencil.opacity(0.35)).frame(width: 1.5).padding(.leading, 26); Spacer() }.ignoresSafeArea()
-
-            VStack(alignment: .leading, spacing: 14) {
-                header
-                controls
-                if shown.isEmpty { empty } else { grid }
-            }
-            .padding(.horizontal, 40).padding(.top, 26)
-
-            if let toast {
-                VStack { Spacer(); Bubble(text: toast).padding(.bottom, 24) }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+    /// grouped like a file app does it: Today, Yesterday, This week, then by month
+    var sections: [(title: String, items: [Shot])] {
+        let list = shown
+        guard sort != .name else { return list.isEmpty ? [] : [("A to Z", list)] }
+        let cal = Calendar.current
+        let now = Date()
+        let month = DateFormatter(); month.dateFormat = "MMMM yyyy"
+        func bucket(_ d: Date) -> String {
+            if cal.isDateInToday(d) { return "Today" }
+            if cal.isDateInYesterday(d) { return "Yesterday" }
+            if let days = cal.dateComponents([.day], from: d, to: now).day, days < 7 { return "Earlier this week" }
+            return month.string(from: d)
         }
-        .frame(minWidth: 760, minHeight: 520)
-        .sheet(item: $preview) { s in PreviewSheet(shot: s, close: { preview = nil }, export: { f in exportPanel([s], f) }) }
-        .sheet(item: $renaming) { s in renameSheet(s) }
-        .onExitCommand { selected.removeAll() }
+        var out: [(String, [Shot])] = []
+        for s in list {
+            let b = bucket(s.created)
+            if out.last?.0 == b { out[out.count - 1].1.append(s) } else { out.append((b, [s])) }
+        }
+        return out
     }
 
-    private var header: some View {
-        HStack(alignment: .center, spacing: 14) {
-            if let face = Art.mascot("happy") {
-                Image(nsImage: face).resizable().aspectRatio(contentMode: .fit).frame(width: 54).rotationEffect(.degrees(-6))
-            }
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Gobble").font(Fonts.script(30)).foregroundStyle(Ink.pencil)
-                Text("\(lib.items.count) things in the sketchbook").font(Fonts.hand(12)).foregroundStyle(Ink.graphite)
-            }
-            Spacer()
-            HStack(spacing: 6) {
-                Text("⌕").font(Fonts.hand(18)).foregroundStyle(Ink.graphite)
-                TextField("search, even words inside shots", text: $query)
-                    .textFieldStyle(.plain)
-                    .font(Fonts.hand(14))
-                    .frame(width: 240)
-                if !query.isEmpty {
-                    Button { query = "" } label: { Text("×").font(Fonts.hand(15)) }.buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 6)
-            .sketched(radius: 10, fill: Color.white.opacity(0.5), seed: 77)
+    var selection: [Shot] { shown.filter { selected.contains($0.id) } }
+
+    func click(_ s: Shot) {
+        let mods = NSEvent.modifierFlags
+        if mods.contains(.command) {
+            if selected.contains(s.id) { selected.remove(s.id) } else { selected.insert(s.id) }
+            anchor = s.id
+        } else if mods.contains(.shift), let a = anchor, let i = shown.firstIndex(where: { $0.id == a }), let j = shown.firstIndex(where: { $0.id == s.id }) {
+            selected = Set(shown[min(i, j)...max(i, j)].map(\.id))
+        } else {
+            selected = [s.id]
+            anchor = s.id
         }
     }
 
-    private var controls: some View {
-        HStack(spacing: 12) {
-            ChipPicker(options: [(.all, "all"), (.shots, "shots"), (.long, "long"), (.pages, "pages"), (.gobbled, "gobbled"), (.starred, "★")], selection: $filter)
-            Spacer()
-            if !selected.isEmpty {
-                Text("\(selected.count) picked").font(Fonts.hand(13)).foregroundStyle(Ink.graphite)
-                Menu {
-                    ForEach(ExportFormat.allCases) { f in Button("as \(f.label)") { exportPanel(selection, f) } }
-                    Divider()
-                    Button("feed to Gobble") { AppController.shared.mascot.eat(selection.map { lib.url($0) }, from: nil); AppController.shared.mascot.show() }
-                    Button("move to Trash") { lib.trash(selection); selected.removeAll() }
-                } label: { Text("combine & save").font(Fonts.hand(13)) }
-                .menuStyle(.borderlessButton).fixedSize()
-                .padding(.horizontal, 10).padding(.vertical, 3)
-                .sketched(radius: 9, fill: Ink.highlighter.opacity(0.8), seed: 61)
-            }
-            Menu {
-                Picker("sort", selection: $sort) {
-                    Text("newest first").tag(LibSort.newest)
-                    Text("oldest first").tag(LibSort.oldest)
-                    Text("by name").tag(LibSort.name)
-                }.pickerStyle(.inline)
-            } label: { Text("sort: \(sort.rawValue)").font(Fonts.hand(13)) }
-            .menuStyle(.borderlessButton).fixedSize()
-            Button("open folder") { NSWorkspace.shared.open(lib.folder) }.buttonStyle(SketchButtonStyle(seed: 90, size: 13))
-        }
+    /// arrow keys: left/right by one, up/down by a row (or one, in the list)
+    func move(_ dx: Int, _ dy: Int, extend: Bool) {
+        let list = shown
+        guard !list.isEmpty else { return }
+        let step = mode == .list ? dy : dx + dy * max(columns, 1)
+        let current = list.firstIndex { $0.id == (anchor ?? list[0].id) } ?? 0
+        let next = min(max(current + step, 0), list.count - 1)
+        let id = list[next].id
+        if extend { selected.insert(id) } else { selected = [id] }
+        anchor = id
     }
 
-    private var empty: some View {
-        VStack(spacing: 10) {
-            Spacer()
-            Text(query.isEmpty ? "nothing here yet" : "couldn't find \"\(query)\"").font(Fonts.script(20))
-            Text("double tap \(prefs.trigger.label) and I'll pop up").font(Fonts.hand(14)).foregroundStyle(Ink.graphite)
-            Spacer()
-        }.frame(maxWidth: .infinity)
+    func flash(_ s: String) {
+        withAnimation(.spring()) { toast = s }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { withAnimation { if self.toast == s { self.toast = nil } } }
     }
 
-    private var grid: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 190, maximum: 240), spacing: 26)], spacing: 30) {
-                ForEach(shown) { s in
-                    Card(shot: s, url: lib.url(s), picked: selected.contains(s.id), query: query)
-                        .onTapGesture(count: 2) { preview = s }
-                        .onTapGesture { if NSEvent.modifierFlags.contains(.command) { toggle(s) } else { selected = selected == [s.id] ? [] : [s.id] } }
-                        .onDrag { NSItemProvider(contentsOf: lib.url(s)) ?? NSItemProvider() }
-                        .contextMenu { menu(s) }
-                }
-            }
-            .padding(.vertical, 18).padding(.horizontal, 6)
-        }
-    }
+    // MARK: actions
 
-    @ViewBuilder private func menu(_ s: Shot) -> some View {
-        Button("open") { preview = s }
-        Button(s.starred ? "unstar" : "star ★") { lib.toggleStar(s) }
-        Button("rename…") { newName = s.title; renaming = s }
-        Button("copy") { copy(s) }
-        Menu("save as") { ForEach(ExportFormat.allCases) { f in Button(f.label) { exportPanel([s], f) } } }
-        Button("feed to Gobble") { AppController.shared.mascot.eat([lib.url(s)], from: nil); AppController.shared.mascot.show() }
-        Button("show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([lib.url(s)]) }
-        Divider()
-        Button("move to Trash") { lib.trash([s]); selected.remove(s.id) }
-    }
+    func open(_ s: Shot) { NSWorkspace.shared.open(lib.url(s)) }
 
-    private func toggle(_ s: Shot) { if selected.contains(s.id) { selected.remove(s.id) } else { selected.insert(s.id) } }
-
-    private func copy(_ s: Shot) {
+    func copy(_ list: [Shot]) {
         let pb = NSPasteboard.general
         pb.clearContents()
-        if let img = lib.fullImage(s) { pb.writeObjects([NSImage(cgImage: img, size: .zero)]) }
-        pb.writeObjects([lib.url(s) as NSURL])
-        flash("copied!")
+        if list.count == 1, let img = lib.fullImage(list[0]) { pb.writeObjects([NSImage(cgImage: img, size: .zero)]) }
+        pb.writeObjects(list.map { lib.url($0) as NSURL })
+        flash(list.count == 1 ? "copied!" : "copied \(list.count) files")
     }
 
-    private func flash(_ s: String) {
-        withAnimation(.spring()) { toast = s }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { withAnimation { if toast == s { toast = nil } } }
+    func trash(_ list: [Shot]) {
+        guard !list.isEmpty else { return }
+        lib.trash(list)
+        selected.subtract(list.map(\.id))
+        Sound.play("Pop")
+        flash(list.count == 1 ? "in the trash" : "\(list.count) things in the trash")
     }
 
-    private func exportPanel(_ list: [Shot], _ f: ExportFormat) {
+    func feed(_ list: [Shot]) {
+        let m = AppController.shared.mascot
+        m.show()
+        m.eat(list.map { lib.url($0) }, from: nil)
+    }
+
+    func export(_ list: [Shot], _ f: ExportFormat) {
         guard !list.isEmpty else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [f == .pdf ? .pdf : f == .png ? .png : UTType(filenameExtension: "docx") ?? .data]
-        panel.nameFieldStringValue = (list.count == 1 ? list[0].title : "Gobble bundle \(Exporter.stamp)") + "." + f.ext
+        panel.nameFieldStringValue = (list.count == 1 ? list[0].title : "Gobble \(Exporter.stamp)") + "." + f.ext
         panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let dest = panel.url else { return }
         do {
             try lib.export(list, as: f, to: dest)
-            flash("saved \(f.label)!")
+            flash("saved as \(f.label)!")
             NSWorkspace.shared.activateFileViewerSelecting([dest])
         } catch { flash("oops: \(error.localizedDescription)") }
+    }
+}
+
+struct LibraryView: View {
+    @ObservedObject var lib = Library.shared
+    @ObservedObject var st = LibraryState.shared
+    @ObservedObject var prefs = Prefs.shared
+    @State private var newName = ""
+    @State private var dropping = false
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            PaperBackground().ignoresSafeArea()
+
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                toolbar
+                if st.shown.isEmpty { empty } else { content }
+            }
+            .padding(.horizontal, 32).padding(.top, 30)
+
+            if !st.selected.isEmpty { ActionBar(st: st).padding(.bottom, 18).transition(.move(edge: .bottom).combined(with: .opacity)) }
+
+            if let t = st.toast {
+                Bubble(text: t).padding(.bottom, st.selected.isEmpty ? 22 : 86)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: st.selected.isEmpty)
+        .frame(minWidth: 720, minHeight: 520)
+        .overlay {
+            if dropping {
+                RoundedRectangle(cornerRadius: 16).stroke(Ink.bluePencil, style: StrokeStyle(lineWidth: 3, dash: [10, 6]))
+                    .padding(10)
+                    .overlay(Bubble(text: "drop to add to your sketchbook"))
+                    .allowsHitTesting(false)
+            }
+        }
+        .sheet(item: $st.renaming) { s in renameSheet(s) }
+    }
+
+    // MARK: header
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 16) {
+            GreetingFace(count: lib.items.count)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("hey \(Persona.firstName)").font(Fonts.script(30)).foregroundStyle(Ink.pencil)
+                Text(subtitle).font(Fonts.hand(14)).foregroundStyle(Ink.graphite)
+            }
+            Spacer(minLength: 20)
+            SearchBox(text: $st.query)
+        }
+    }
+
+    private var subtitle: String {
+        let n = lib.items.count
+        let starred = lib.items.filter(\.starred).count
+        if n == 0 { return "your sketchbook is empty" }
+        return "\(n) thing\(n == 1 ? "" : "s") in your sketchbook" + (starred > 0 ? " · \(starred) starred" : "")
+    }
+
+    // MARK: toolbar
+
+    private var toolbar: some View {
+        HStack(spacing: 12) {
+            ChipPicker(options: [(.all, "all"), (.shots, "shots"), (.long, "long"), (.pages, "pages"), (.gobbled, "gobbled"), (.starred, "★ starred")], selection: $st.filter)
+            Spacer()
+            Menu {
+                Picker("sort", selection: $st.sort) {
+                    Text("newest first").tag(LibSort.newest)
+                    Text("oldest first").tag(LibSort.oldest)
+                    Text("by name").tag(LibSort.name)
+                }.pickerStyle(.inline)
+            } label: { Text("sort: \(st.sort.rawValue)").font(Fonts.hand(14)) }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .padding(.horizontal, 12).frame(height: 32)
+            .sketched(radius: 9, fill: Color.white.opacity(0.4), width: 1.3, seed: 70)
+            .accessibilityLabel("sort order")
+
+            ModeToggle(mode: $st.mode)
+
+            Button("open folder") { NSWorkspace.shared.open(lib.folder) }
+                .buttonStyle(SketchButtonStyle(seed: 90, size: 14))
+        }
+    }
+
+    private var empty: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            if let f = Art.mascot("blink") { Image(nsImage: f).resizable().aspectRatio(contentMode: .fit).frame(width: 90).opacity(0.85) }
+            Text(st.query.isEmpty ? "nothing here yet" : "couldn't find \"\(st.query)\"").font(Fonts.script(20))
+            Text(st.query.isEmpty ? "double tap \(prefs.trigger.label) to call me, or drop pictures right here" : "try fewer words, I also search the text inside shots")
+                .font(Fonts.hand(14)).foregroundStyle(Ink.graphite)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in importFiles(providers); return true }
+    }
+
+    // MARK: content
+
+    private var content: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 22) {
+                ForEach(st.sections, id: \.title) { sec in
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 8) {
+                            Text(sec.title).font(Fonts.hand(16)).foregroundStyle(Ink.pencil)
+                            Text("\(sec.items.count)").font(Fonts.hand(12)).foregroundStyle(Ink.graphite)
+                        }
+                        .accessibilityAddTraits(.isHeader)
+                        if st.mode == .grid { grid(sec.items) } else { list(sec.items) }
+                    }
+                }
+            }
+            .padding(.bottom, st.selected.isEmpty ? 30 : 100)
+            .padding(.horizontal, 2)
+        }
+        .background(GeometryReader { g in Color.clear.onAppear { cols(g.size.width) }.onChange(of: g.size.width) { _, w in cols(w) } })
+        .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in importFiles(providers); return true }
+    }
+
+    private func cols(_ w: CGFloat) { st.columns = max(1, Int((w + 18) / (210 + 18))) }
+
+    private func grid(_ items: [Shot]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 280), spacing: 18)], alignment: .leading, spacing: 18) {
+            ForEach(items) { s in
+                DocCard(shot: s, url: lib.url(s), picked: st.selected.contains(s.id), query: st.query)
+                    .onTapGesture(count: 2) { st.open(s) }
+                    .onTapGesture { st.click(s) }
+                    .contextMenu { ShotMenu(st: st, shot: s) }
+            }
+        }
+    }
+
+    private func list(_ items: [Shot]) -> some View {
+        VStack(spacing: 2) {
+            ForEach(items) { s in
+                ShotRow(shot: s, url: lib.url(s), picked: st.selected.contains(s.id), query: st.query)
+                    .onTapGesture(count: 2) { st.open(s) }
+                    .onTapGesture { st.click(s) }
+                    .contextMenu { ShotMenu(st: st, shot: s) }
+            }
+        }
+        .padding(4)
+        .background(Color.white.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Ink.pencil.opacity(0.15), lineWidth: 1))
+    }
+
+    private func importFiles(_ providers: [NSItemProvider]) {
+        for p in providers {
+            _ = p.loadObject(ofClass: URL.self) { u, _ in
+                guard let u else { return }
+                DispatchQueue.main.async { Library.shared.importFile(u) }
+            }
+        }
     }
 
     private func renameSheet(_ s: Shot) -> some View {
         VStack(spacing: 14) {
-            Text("new name").font(Fonts.script(18))
-            TextField("", text: $newName).textFieldStyle(.plain).font(Fonts.hand(15))
-                .padding(8).sketched(radius: 8, fill: .white.opacity(0.6), seed: 3)
-                .onSubmit { lib.rename(s, to: newName); renaming = nil }
+            Text("rename").font(Fonts.script(18))
+            TextField("name", text: $newName).textFieldStyle(.plain).font(Fonts.hand(16))
+                .padding(10).sketched(radius: 8, fill: .white.opacity(0.7), seed: 3)
+                .onSubmit { lib.rename(s, to: newName); st.renaming = nil }
             HStack {
-                Button("nah") { renaming = nil }.buttonStyle(SketchButtonStyle(seed: 2))
-                Button("rename") { lib.rename(s, to: newName); renaming = nil }.buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: 9))
+                Button("cancel") { st.renaming = nil }.buttonStyle(SketchButtonStyle(seed: 2)).keyboardShortcut(.cancelAction)
+                Button("rename") { lib.rename(s, to: newName); st.renaming = nil }.buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: 9)).keyboardShortcut(.defaultAction)
             }
         }
-        .padding(24).frame(width: 340)
+        .padding(26).frame(width: 360)
         .background(PaperBackground())
+        .onAppear { newName = s.title }
     }
 }
 
-/// A taped polaroid of one capture.
-struct Card: View {
+// MARK: - pieces
+
+/// Your face in the corner. Hover and it says something, comic style.
+struct GreetingFace: View {
+    let count: Int
+    @State private var line: String?
+    @State private var hover = false
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    private var lines: [String] {
+        let n = Persona.firstName
+        return ["hey \(n)!", "looking for something?", "psst: press space to peek at a shot",
+                "drag a shot to the trash to toss it", "\(count) things and counting", "drop pictures in here, I'll keep them",
+                "double tap ⌥ and I pop up anywhere", "yo \(n), nice shots"]
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Image(nsImage: Art.mascot(hover ? "happy" : "idle") ?? NSImage())
+                .resizable().aspectRatio(contentMode: .fit).frame(width: 62)
+                .rotationEffect(.degrees(hover && !still ? -8 : 0))
+                .scaleEffect(hover && !still ? 1.08 : 1)
+                .animation(.spring(response: 0.3, dampingFraction: 0.45), value: hover)
+                .onHover { h in
+                    hover = h
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { line = h ? lines.randomElement() : nil }
+                }
+                .accessibilityLabel("Gobble")
+            if let line {
+                ComicBubble(text: line)
+                    .offset(x: 70, y: -16)
+                    .transition(.scale(scale: 0.3, anchor: .leading).combined(with: .opacity))
+                    .zIndex(1)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(width: 62, height: 68, alignment: .topLeading)
+        .zIndex(10)
+    }
+}
+
+/// Speech bubble with a little tail pointing back at whoever's talking.
+struct ComicBubble: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(Fonts.hand(14))
+            .foregroundStyle(Ink.pencil)
+            .fixedSize()
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .background(BubbleShape().fill(Color.white))
+            .overlay(BubbleShape().stroke(Ink.pencil, style: StrokeStyle(lineWidth: 1.8, lineJoin: .round)))
+            .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
+    }
+}
+
+struct BubbleShape: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path(roundedRect: r, cornerRadius: 14)
+        // tail on the left, pointing down-left at the face
+        p.move(to: CGPoint(x: r.minX + 6, y: r.maxY - 14))
+        p.addLine(to: CGPoint(x: r.minX - 12, y: r.maxY + 4))
+        p.addLine(to: CGPoint(x: r.minX + 20, y: r.maxY - 1))
+        return p
+    }
+}
+
+struct SearchBox: View {
+    @Binding var text: String
+    var body: some View {
+        HStack(spacing: 8) {
+            Canvas { ctx, size in
+                var p = Path()
+                p.addEllipse(in: CGRect(x: 2, y: 2, width: 11, height: 11))
+                p.move(to: CGPoint(x: 11.5, y: 11.5)); p.addLine(to: CGPoint(x: 16, y: 16))
+                ctx.stroke(p, with: .color(Ink.graphite), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+            }
+            .frame(width: 18, height: 18)
+            .accessibilityHidden(true)
+            TextField("search, even words inside shots", text: $text)
+                .textFieldStyle(.plain)
+                .font(Fonts.hand(15))
+                .frame(minWidth: 200, idealWidth: 260)
+                .accessibilityLabel("search")
+            if !text.isEmpty {
+                Button { text = "" } label: { Text("×").font(Fonts.hand(18)).frame(width: 28, height: 28).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).foregroundStyle(Ink.graphite)
+                    .accessibilityLabel("clear search")
+            }
+        }
+        .padding(.horizontal, 12).frame(height: 40)
+        .sketched(radius: 11, fill: Color.white.opacity(0.6), seed: 77)
+    }
+}
+
+/// grid / list switch, drawn like the one in the doodle kit
+struct ModeToggle: View {
+    @Binding var mode: LibMode
+    var body: some View {
+        HStack(spacing: 0) {
+            seg(.grid) { ctx, s in
+                for (x, y) in [(0.22, 0.22), (0.56, 0.22), (0.22, 0.56), (0.56, 0.56)] {
+                    ctx.stroke(Path(roundedRect: CGRect(x: s.width * x, y: s.height * y, width: s.width * 0.24, height: s.height * 0.24), cornerRadius: 1.5),
+                               with: .color(Ink.pencil), lineWidth: 1.5)
+                }
+            }
+            seg(.list) { ctx, s in
+                var p = Path()
+                for y in [0.3, 0.5, 0.7] { p.move(to: CGPoint(x: s.width * 0.22, y: s.height * y)); p.addLine(to: CGPoint(x: s.width * 0.78, y: s.height * y)) }
+                ctx.stroke(p, with: .color(Ink.pencil), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+            }
+        }
+        .sketched(radius: 9, fill: Color.white.opacity(0.4), width: 1.3, seed: 66)
+    }
+
+    private func seg(_ m: LibMode, draw: @escaping (inout GraphicsContext, CGSize) -> Void) -> some View {
+        Button { withAnimation(.spring(response: 0.3)) { mode = m } } label: {
+            Canvas { ctx, size in draw(&ctx, size) }
+                .frame(width: 34, height: 32)
+                .background(mode == m ? Ink.highlighter.opacity(0.85) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(m == .grid ? "grid view" : "list view")
+        .accessibilityAddTraits(mode == m ? .isSelected : [])
+    }
+}
+
+/// tiny doodle telling you what kind of capture it is
+struct KindGlyph: View {
+    let kind: ShotKind
+    var body: some View {
+        Canvas { ctx, s in
+            var p = Path()
+            let w = s.width, h = s.height
+            switch kind {
+            case .shot:
+                p.addRoundedRect(in: CGRect(x: w * 0.12, y: h * 0.22, width: w * 0.76, height: h * 0.56), cornerSize: CGSize(width: 2, height: 2))
+                p.addEllipse(in: CGRect(x: w * 0.38, y: h * 0.38, width: w * 0.24, height: h * 0.24))
+            case .long:
+                p.addRoundedRect(in: CGRect(x: w * 0.28, y: h * 0.06, width: w * 0.44, height: h * 0.88), cornerSize: CGSize(width: 2, height: 2))
+                p.move(to: CGPoint(x: w * 0.5, y: h * 0.4)); p.addLine(to: CGPoint(x: w * 0.5, y: h * 0.72))
+                p.move(to: CGPoint(x: w * 0.38, y: h * 0.6)); p.addLine(to: CGPoint(x: w * 0.5, y: h * 0.72)); p.addLine(to: CGPoint(x: w * 0.62, y: h * 0.6))
+            case .pages:
+                p.addRect(CGRect(x: w * 0.3, y: h * 0.08, width: w * 0.56, height: h * 0.66))
+                p.move(to: CGPoint(x: w * 0.14, y: h * 0.26)); p.addLine(to: CGPoint(x: w * 0.14, y: h * 0.92)); p.addLine(to: CGPoint(x: w * 0.7, y: h * 0.92))
+            case .gobbled, .other:
+                p.addEllipse(in: CGRect(x: w * 0.12, y: h * 0.12, width: w * 0.76, height: h * 0.76))
+                p.move(to: CGPoint(x: w * 0.32, y: h * 0.56)); p.addQuadCurve(to: CGPoint(x: w * 0.68, y: h * 0.56), control: CGPoint(x: w * 0.5, y: h * 0.78))
+            }
+            ctx.stroke(p, with: .color(Ink.pencil), style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: 18, height: 18)
+        .accessibilityHidden(true)
+    }
+}
+
+extension Shot {
+    var meta: String {
+        let time = created.formatted(date: Calendar.current.isDateInToday(created) ? .omitted : .abbreviated, time: .shortened)
+        let what = pages > 1 ? "\(kind.label) · \(pages) pages" : kind.label
+        return "\(what) · \(time)"
+    }
+    func snippet(for query: String) -> String? {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty, let first = q.split(separator: " ").first, let r = text.lowercased().range(of: first) else { return nil }
+        let start = text.index(r.lowerBound, offsetBy: -min(24, text.distance(from: text.startIndex, to: r.lowerBound)))
+        let end = text.index(r.upperBound, offsetBy: min(30, text.distance(from: r.upperBound, to: text.endIndex)))
+        return "…" + text[start..<end] + "…"
+    }
+}
+
+/// One capture in the grid: a clean page preview with its name underneath.
+struct DocCard: View {
     let shot: Shot
     let url: URL
     let picked: Bool
     let query: String
     @State private var hover = false
 
-    private var tilt: Double {
-        let h = Int(shot.id.uuid.0) + Int(shot.id.uuid.5)
-        return Double(h % 7) * 0.45 - 1.4
-    }
-    private var snippet: String? {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty, let first = q.split(separator: " ").first,
-              let r = shot.text.lowercased().range(of: first) else { return nil }
-        let start = shot.text.index(r.lowerBound, offsetBy: -min(24, shot.text.distance(from: shot.text.startIndex, to: r.lowerBound)))
-        let end = shot.text.index(r.upperBound, offsetBy: min(30, shot.text.distance(from: r.upperBound, to: shot.text.endIndex)))
-        return "…" + shot.text[start..<end] + "…"
-    }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Image(nsImage: Thumbs.cover(url))
-                .resizable().aspectRatio(contentMode: .fill)
-                .frame(height: 150).frame(maxWidth: .infinity)
-                .clipped()
-                .overlay(Rectangle().stroke(Ink.pencil.opacity(0.25), lineWidth: 1))
-                .overlay(alignment: .bottomTrailing) {
-                    if shot.pages > 1 || shot.kind != .shot {
-                        Text(shot.pages > 1 ? "\(shot.pages) pages" : shot.kind.label)
-                            .font(Fonts.hand(10)).padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(Ink.paper.opacity(0.92)).overlay(Rectangle().stroke(Ink.pencil.opacity(0.5), lineWidth: 0.8))
-                            .padding(6)
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .top) {
+                Color.white
+                Image(nsImage: Thumbs.cover(url))
+                    .resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                    .frame(maxWidth: .infinity, maxHeight: 168, alignment: .top)
+                    .clipped()
+            }
+            .frame(height: 168)
+            .clipped()
+            .overlay(alignment: .topTrailing) {
+                if shot.starred { Text("★").font(.system(size: 15)).foregroundStyle(Ink.redPencil).padding(8).accessibilityLabel("starred") }
+            }
+            .overlay(alignment: .topLeading) {
+                if picked {
+                    Text("✓").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 24, height: 24).background(Ink.bluePencil, in: Circle()).padding(8)
+                }
+            }
+            Rectangle().fill(Ink.pencil.opacity(0.12)).frame(height: 1)
+            HStack(alignment: .top, spacing: 9) {
+                KindGlyph(kind: shot.kind).padding(.top, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(shot.title).font(Fonts.hand(13)).foregroundStyle(Ink.pencil).lineLimit(1).truncationMode(.middle)
+                    if let snip = shot.snippet(for: query) {
+                        Text(snip).font(Fonts.hand(11)).foregroundStyle(Ink.pencil).lineLimit(2)
+                            .padding(.horizontal, 3).background(Ink.highlighter.opacity(0.55))
+                    } else {
+                        Text(shot.meta).font(Fonts.hand(11)).foregroundStyle(Ink.graphite).lineLimit(1)
                     }
                 }
-            HStack(alignment: .firstTextBaseline) {
-                Text(shot.title).font(Fonts.hand(12)).foregroundStyle(Ink.pencil).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 4)
-                if shot.starred { Text("★").font(.system(size: 12)).foregroundStyle(Ink.redPencil) }
+                Spacer(minLength: 0)
             }
-            if let snippet {
-                Text(snippet).font(Fonts.hand(10)).foregroundStyle(Ink.graphite).lineLimit(2)
-                    .padding(.horizontal, 3).background(Ink.highlighter.opacity(0.45))
-            } else {
-                Text(shot.created.formatted(date: .abbreviated, time: .shortened)).font(Fonts.hand(10)).foregroundStyle(Ink.graphite)
-            }
+            .padding(.horizontal, 12).padding(.vertical, 10)
         }
-        .padding(10)
-        .background(Color.white.opacity(0.92))
-        .overlay(Rectangle().stroke(picked ? Ink.bluePencil : Ink.pencil.opacity(0.18), lineWidth: picked ? 2.5 : 1))
-        .shadow(color: .black.opacity(hover ? 0.22 : 0.12), radius: hover ? 10 : 4, x: 1, y: hover ? 6 : 3)
-        .overlay(alignment: .top) { Tape(color: shot.kind == .pages ? Ink.bluePencil : shot.kind == .long ? Ink.greenPencil : Ink.highlighter, angle: tilt * 2).offset(y: -9) }
-        .rotationEffect(.degrees(hover ? 0 : tilt))
-        .scaleEffect(hover ? 1.03 : 1)
-        .animation(.spring(response: 0.3, dampingFraction: 0.65), value: hover)
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(picked ? Ink.bluePencil : Ink.pencil.opacity(hover ? 0.4 : 0.16), lineWidth: picked ? 2.5 : 1))
+        .shadow(color: .black.opacity(hover ? 0.12 : 0.04), radius: hover ? 10 : 2, y: hover ? 5 : 1)
+        .offset(y: hover ? -2 : 0)
+        .animation(.spring(response: 0.25, dampingFraction: 0.8), value: hover)
         .onHover { hover = $0 }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(shot.title), \(shot.meta)")
+        .accessibilityAddTraits(picked ? [.isSelected, .isButton] : .isButton)
     }
 }
 
-struct PreviewSheet: View {
+/// One capture in the list view.
+struct ShotRow: View {
     let shot: Shot
-    let close: () -> Void
-    let export: (ExportFormat) -> Void
-    @State private var pages: [CGImage] = []
+    let url: URL
+    let picked: Bool
+    let query: String
+    @State private var hover = false
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Text(shot.title).font(Fonts.script(16)).lineLimit(1)
-                Spacer()
-                ForEach(ExportFormat.allCases) { f in
-                    Button(f.label) { export(f) }.buttonStyle(SketchButtonStyle(fill: f == .pdf ? Ink.highlighter : Ink.wash.opacity(0.5), seed: f.label.count, size: 13))
+        HStack(spacing: 14) {
+            Image(nsImage: Thumbs.cover(url))
+                .resizable().aspectRatio(contentMode: .fill)
+                .frame(width: 60, height: 42, alignment: .top).clipped()
+                .background(Color.white)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Ink.pencil.opacity(0.2), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+            KindGlyph(kind: shot.kind)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(shot.title).font(Fonts.hand(14)).foregroundStyle(Ink.pencil).lineLimit(1).truncationMode(.middle)
+                if let snip = shot.snippet(for: query) {
+                    Text(snip).font(Fonts.hand(11)).lineLimit(1).padding(.horizontal, 3).background(Ink.highlighter.opacity(0.55))
                 }
-                Button("done") { close() }.buttonStyle(SketchButtonStyle(seed: 50, size: 13))
             }
-            ScrollView {
-                VStack(spacing: 16) {
-                    ForEach(Array(pages.enumerated()), id: \.offset) { i, img in
-                        VStack(spacing: 4) {
-                            Image(nsImage: NSImage(cgImage: img, size: .zero)).resizable().aspectRatio(contentMode: .fit)
-                                .background(Color.white)
-                                .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
-                            if pages.count > 1 { Text("page \(i + 1)").font(Fonts.hand(11)).foregroundStyle(Ink.graphite) }
-                        }
-                    }
-                }
-                .padding(20)
-            }
-            .background(Ink.wash.opacity(0.35))
-            .overlay { if pages.isEmpty { Text("flipping pages…").font(Fonts.hand(14)) } }
+            Spacer()
+            if shot.starred { Text("★").foregroundStyle(Ink.redPencil).accessibilityLabel("starred") }
+            Text(shot.pages > 1 ? "\(shot.pages) pages" : shot.kind.label).font(Fonts.hand(12)).foregroundStyle(Ink.graphite).frame(width: 90, alignment: .leading)
+            Text(shot.created.formatted(date: .abbreviated, time: .shortened)).font(Fonts.hand(12)).foregroundStyle(Ink.graphite).frame(width: 150, alignment: .trailing)
         }
-        .task {
-            try? await Task.sleep(nanoseconds: 50_000_000) // let the sheet appear first
-            pages = Library.shared.pageImages(shot)
+        .padding(.horizontal, 10).frame(height: 54)
+        .background(picked ? Ink.bluePencil.opacity(0.14) : hover ? Ink.wash.opacity(0.35) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .onHover { hover = $0 }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(shot.title), \(shot.meta)")
+        .accessibilityAddTraits(picked ? [.isSelected, .isButton] : .isButton)
+    }
+}
+
+/// right-click menu for one capture (acts on the whole selection if it's part of it)
+struct ShotMenu: View {
+    @ObservedObject var st: LibraryState
+    let shot: Shot
+    var targets: [Shot] { st.selected.contains(shot.id) ? st.selection : [shot] }
+
+    var body: some View {
+        Button("open") { st.open(shot) }
+        Button(shot.starred ? "unstar" : "star") { targets.forEach { Library.shared.toggleStar($0) } }
+        Button("rename…") { st.renaming = shot }.disabled(targets.count > 1)
+        Button("copy") { st.copy(targets) }
+        Menu("save as") { ForEach(ExportFormat.allCases) { f in Button(f == .docx ? "Word (.docx)" : f.label) { st.export(targets, f) } } }
+        Button("feed to Gobble") { st.feed(targets) }
+        Button("show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(targets.map { Library.shared.url($0) }) }
+        Divider()
+        Button("move to Trash") { st.trash(targets) }
+    }
+}
+
+/// shows up at the bottom when something's picked
+struct ActionBar: View {
+    @ObservedObject var st: LibraryState
+
+    var body: some View {
+        let list = st.selection
+        HStack(spacing: 8) {
+            Text("\(list.count) picked").font(Fonts.hand(14)).foregroundStyle(Ink.pencil).padding(.horizontal, 6)
+            bar("PDF", fill: Ink.highlighter) { st.export(list, .pdf) }
+            bar("PNG") { st.export(list, .png) }
+            bar("Word") { st.export(list, .docx) }
+            divider
+            bar("copy") { st.copy(list) }
+            bar("feed Gobble") { st.feed(list) }
+            bar("trash", fill: Ink.redPencil.opacity(0.25)) { st.trash(list) }
+            divider
+            Button { st.selected.removeAll() } label: { Text("×").font(Fonts.hand(20)).frame(width: 34, height: 34).contentShape(Rectangle()) }
+                .buttonStyle(.plain).foregroundStyle(Ink.graphite)
+                .accessibilityLabel("clear selection")
         }
-        .padding(18)
-        .frame(width: 720, height: 640)
+        .padding(.horizontal, 12).padding(.vertical, 8)
         .background(PaperBackground())
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(SketchRect(radius: 16, seed: 12).stroke(Ink.pencil, lineWidth: 1.8))
+        .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+    }
+
+    private var divider: some View { Rectangle().fill(Ink.pencil.opacity(0.2)).frame(width: 1, height: 24) }
+
+    private func bar(_ t: String, fill: Color = Ink.wash.opacity(0.5), _ a: @escaping () -> Void) -> some View {
+        Button(t, action: a).buttonStyle(SketchButtonStyle(fill: fill, seed: t.count * 3, size: 14))
     }
 }
