@@ -411,7 +411,7 @@ struct LibraryView: View {
 
 // MARK: - pieces
 
-/// Your face and "hey Meet". Hover the face: it smiles and the name gets highlighted.
+/// Your face and "hey Meet". Hover the face and it says hi.
 struct Greeting: View {
     let subtitle: String
     @State private var hover = false
@@ -423,20 +423,59 @@ struct Greeting: View {
                 .resizable().aspectRatio(contentMode: .fit).frame(width: 62)
                 .rotationEffect(.degrees(hover && !still ? -8 : 0), anchor: .bottom)
                 .scaleEffect(hover && !still ? 1.08 : 1)
-                .onHover { h in withAnimation(.spring(response: 0.35, dampingFraction: 0.5)) { hover = h } }
+                .onHover { h in withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) { hover = h } }
+                .overlay(alignment: .topTrailing) {
+                    if hover {
+                        ComicBubble(text: "hey \(Persona.firstName)!")
+                            .fixedSize()
+                            .alignmentGuide(.trailing) { $0[.leading] - 18 }
+                            .alignmentGuide(.top) { $0[.bottom] + 2 }
+                            .transition(.scale(scale: 0.3, anchor: .bottomLeading).combined(with: .opacity))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .zIndex(1)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("hey \(Persona.firstName)").font(Fonts.script(30)).foregroundStyle(Ink.pencil)
-                    .background(alignment: .bottomLeading) {
-                        GeometryReader { g in
-                            Capsule().fill(Ink.highlighter.opacity(0.7))
-                                .frame(width: hover ? g.size.width + 8 : 0, height: 12)
-                                .offset(x: -4, y: g.size.height - 16)
-                        }
-                    }
                 Text(subtitle).font(Fonts.hand(14)).foregroundStyle(Ink.graphite)
             }
         }
+    }
+}
+
+/// Speech bubble with a tail pointing down at whoever's talking.
+struct ComicBubble: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(Fonts.hand(14))
+            .foregroundStyle(Ink.pencil)
+            .padding(.horizontal, 14).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Ink.pencil, lineWidth: 1.8))
+            .overlay(alignment: .bottomLeading) {
+                // white fill hides the border under the tail, then only the tail's two sides get a line
+                ZStack {
+                    Tail(closed: true).fill(Color.white)
+                    Tail(closed: false).stroke(Ink.pencil, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                }
+                .frame(width: 18, height: 12)
+                .offset(x: 12, y: 10)
+            }
+            .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
+    }
+}
+
+struct Tail: Shape {
+    let closed: Bool
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX + 2, y: r.minY))
+        p.addLine(to: CGPoint(x: r.minX - 4, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+        if closed { p.closeSubpath() }
+        return p
     }
 }
 

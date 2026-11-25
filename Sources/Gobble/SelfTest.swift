@@ -126,7 +126,8 @@ enum SelfTest {
             }
         }.frame(width: 900).padding(30).background(PaperBackground())
         snap(rows, "rows", out)
-        snap(Greeting(subtitle: "12 things in your sketchbook").padding(40).background(PaperBackground()), "greeting", out)
+        snap(VStack(alignment: .leading, spacing: 30) { ComicBubble(text: "hey \(Persona.firstName)!"); Greeting(subtitle: "12 things in your sketchbook") }
+            .padding(40).background(PaperBackground()), "greeting", out)
 
         try? report.joined(separator: "\n").write(to: out.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
     }
