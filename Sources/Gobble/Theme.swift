@@ -177,19 +177,6 @@ struct SketchButtonStyle: ButtonStyle {
     }
 }
 
-/// A strip of washi tape, the thing that holds polaroids to the page.
-struct Tape: View {
-    var color: Color = Ink.highlighter
-    var angle: Double = -4
-    var body: some View {
-        Rectangle()
-            .fill(color.opacity(0.55))
-            .frame(width: 54, height: 16)
-            .overlay(Rectangle().stroke(Ink.pencil.opacity(0.15), lineWidth: 0.6))
-            .rotationEffect(.degrees(angle))
-    }
-}
-
 /// Little sketchy toggle in the style of the ON / OFF switches from the doodle kit.
 struct SketchToggle: View {
     @Binding var isOn: Bool

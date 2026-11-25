@@ -19,11 +19,10 @@ enum Geo {
 }
 
 enum CaptureError: LocalizedError {
-    case noDisplay, noPermission
+    case noDisplay
     var errorDescription: String? {
         switch self {
         case .noDisplay: return "couldn't find that screen"
-        case .noPermission: return "Gobble needs Screen Recording permission"
         }
     }
 }
@@ -68,7 +67,7 @@ final class ScreenCapturer {
 
 /// On-screen windows, front to back, for click-to-pick-a-window.
 enum WindowList {
-    struct Win { let frame: CGRect; let owner: String } // AppKit coords
+    struct Win { let frame: CGRect } // AppKit coords
 
     static func visible() -> [Win] {
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
@@ -80,8 +79,7 @@ enum WindowList {
                   let x = b["X"], let y = b["Y"], let width = b["Width"], let height = b["Height"],
                   width > 60, height > 60
             else { return nil }
-            let owner = w[kCGWindowOwnerName as String] as? String ?? ""
-            return Win(frame: Geo.toCocoa(CGRect(x: x, y: y, width: width, height: height)), owner: owner)
+            return Win(frame: Geo.toCocoa(CGRect(x: x, y: y, width: width, height: height)))
         }
     }
 }

@@ -61,9 +61,12 @@ final class Library: ObservableObject {
         let fm = FileManager.default
         let files = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey], options: [.skipsHiddenFiles])) ?? []
         let known = Set(items.map(\.file) + items.compactMap(\.source))
-        let before = items.count
-        items.removeAll { !fm.fileExists(atPath: url($0).path) }
-        var changed = items.count != before
+        // gone from the folder (trashed in Finder, dragged to the Trash): forget it,
+        // and take a page shot's tall picture with it, or it would come back as a new item
+        let gone = items.filter { !fm.fileExists(atPath: url($0).path) }
+        for s in gone { if let src = sourceURL(s) { try? fm.trashItem(at: src, resultingItemURL: nil) } }
+        items.removeAll { s in gone.contains { $0.id == s.id } }
+        var changed = !gone.isEmpty
         for f in files where !known.contains(f.lastPathComponent) {
             let ext = f.pathExtension.lowercased()
             guard ["png", "jpg", "jpeg", "heic", "pdf", "tiff", "webp", "docx"].contains(ext) else { continue }
@@ -77,7 +80,6 @@ final class Library: ObservableObject {
 
     func save() {
         if let data = try? JSONEncoder().encode(items) { try? data.write(to: indexURL, options: .atomic) }
-        NotificationCenter.default.post(name: .gobbleLibraryChanged, object: nil)
     }
 
     // MARK: adding

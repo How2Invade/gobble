@@ -94,7 +94,6 @@ final class Prefs: ObservableObject {
 
 extension Notification.Name {
     static let gobbleMenuBarChanged = Notification.Name("gobbleMenuBarChanged")
-    static let gobbleLibraryChanged = Notification.Name("gobbleLibraryChanged")
 }
 
 enum Sound {

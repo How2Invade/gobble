@@ -375,8 +375,6 @@ final class MascotController {
     private var timers: [Timer] = []
     var onAction: ((DialAction) -> Void)?
 
-    var isShown: Bool { model.shown }
-
     private func makePanel() -> FloatingPanel {
         let p = FloatingPanel(size: CGSize(width: 380, height: 380))
         var face = FaceHandlers()

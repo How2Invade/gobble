@@ -77,8 +77,6 @@ struct SettingsView: View {
 
     private func row(_ t: String, _ b: Binding<Bool>) -> some View {
         HStack { Text(t).font(Fonts.hand(14)); Spacer(); SketchToggle(isOn: b).accessibilityLabel(t) }
-            .contentShape(Rectangle())
-            .onTapGesture { withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { b.wrappedValue.toggle() } }
     }
 
     private func pickFolder() {
@@ -175,7 +173,8 @@ struct ResultCardView: View {
             ThumbView(url: url)
                 .frame(maxWidth: 220, maxHeight: 160)
                 .background(Color.white)
-                .overlay(Rectangle().stroke(Ink.pencil.opacity(0.3), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Ink.pencil.opacity(0.2), lineWidth: 1))
                 .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
                 .onTapGesture { open() }
             Text(shot.pages > 1 ? "\(shot.kind.label) · \(shot.pages) pages" : shot.kind.label).font(Fonts.hand(12)).foregroundStyle(Ink.graphite)
@@ -190,10 +189,9 @@ struct ResultCardView: View {
             }
         }
         .padding(14)
-        .background(Color.white)
-        .overlay(alignment: .top) { Tape(angle: 3).offset(y: -8) }
-        .shadow(color: .black.opacity(0.25), radius: 10, y: 5)
-        .rotationEffect(.degrees(hover ? 0 : -2))
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Ink.pencil.opacity(hover ? 0.4 : 0.18), lineWidth: 1))
+        .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
         .onHover { hover = $0; ResultCard.hovering = $0 }
         .animation(.spring(response: 0.3), value: hover)
         .padding(20)
