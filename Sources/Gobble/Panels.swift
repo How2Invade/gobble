@@ -172,8 +172,7 @@ struct ResultCardView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(nsImage: Thumbs.cover(url))
-                .resizable().aspectRatio(contentMode: .fit)
+            ThumbView(url: url)
                 .frame(maxWidth: 220, maxHeight: 160)
                 .background(Color.white)
                 .overlay(Rectangle().stroke(Ink.pencil.opacity(0.3), lineWidth: 1))

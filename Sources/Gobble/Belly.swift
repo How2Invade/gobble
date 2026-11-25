@@ -72,7 +72,7 @@ struct BellyView: View {
     private func row(_ i: Int, _ u: URL) -> some View {
         HStack(spacing: 10) {
             Text("\(i + 1)").font(Fonts.hand(13)).foregroundStyle(Ink.graphite).frame(width: 18)
-            Image(nsImage: Thumbs.icon(u)).resizable().aspectRatio(contentMode: .fit)
+            ThumbView(url: u, cover: false)
                 .frame(width: 44, height: 44)
                 .background(Color.white)
                 .overlay(Rectangle().stroke(Ink.pencil.opacity(0.6), lineWidth: 1))

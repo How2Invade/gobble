@@ -34,6 +34,28 @@ extension Thumbs {
     }
 }
 
+/// A thumbnail that loads off the main thread, so big long shots never freeze scrolling.
+struct ThumbView: View {
+    let url: URL
+    var cover = true   // top of the page for tall shots; false = the whole thing, small
+    var fill = false
+    @State private var img: NSImage?
+
+    var body: some View {
+        Group {
+            if let img {
+                Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: fill ? .fill : .fit)
+            } else {
+                Color.white
+            }
+        }
+        .task(id: url) {
+            let u = url, c = cover
+            img = await Task.detached(priority: .userInitiated) { c ? Thumbs.cover(u) : Thumbs.icon(u) }.value
+        }
+    }
+}
+
 /// Everything the sketchbook window knows: what's searched, filtered, picked.
 @MainActor
 final class LibraryState: ObservableObject {
@@ -215,7 +237,7 @@ struct LibraryView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 16) {
-            GreetingFace(count: lib.items.count)
+            GreetingFace()
             VStack(alignment: .leading, spacing: 2) {
                 Text("hey \(Persona.firstName)").font(Fonts.script(30)).foregroundStyle(Ink.pencil)
                 Text(subtitle).font(Fonts.hand(14)).foregroundStyle(Ink.graphite)
@@ -345,19 +367,10 @@ struct LibraryView: View {
 
 // MARK: - pieces
 
-/// Your face in the corner. Hover and it says something, comic style.
+/// Your face in the corner. Hover and it says hi, comic style.
 struct GreetingFace: View {
-    let count: Int
-    @State private var line: String?
     @State private var hover = false
     @Environment(\.accessibilityReduceMotion) private var still
-
-    private var lines: [String] {
-        let n = Persona.firstName
-        return ["hey \(n)!", "looking for something?", "psst: press space to peek at a shot",
-                "drag a shot to the trash to toss it", "\(count) things and counting", "drop pictures in here, I'll keep them",
-                "double tap ⌥ and I pop up anywhere", "yo \(n), nice shots"]
-    }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -366,13 +379,10 @@ struct GreetingFace: View {
                 .rotationEffect(.degrees(hover && !still ? -8 : 0))
                 .scaleEffect(hover && !still ? 1.08 : 1)
                 .animation(.spring(response: 0.3, dampingFraction: 0.45), value: hover)
-                .onHover { h in
-                    hover = h
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { line = h ? lines.randomElement() : nil }
-                }
+                .onHover { h in withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { hover = h } }
                 .accessibilityLabel("Gobble")
-            if let line {
-                ComicBubble(text: line)
+            if hover {
+                ComicBubble(text: "hey \(Persona.firstName)!")
                     .offset(x: 70, y: -16)
                     .transition(.scale(scale: 0.3, anchor: .leading).combined(with: .opacity))
                     .zIndex(1)
@@ -531,8 +541,7 @@ struct DocCard: View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .top) {
                 Color.white
-                Image(nsImage: Thumbs.cover(url))
-                    .resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                ThumbView(url: url, fill: true)
                     .frame(maxWidth: .infinity, maxHeight: 168, alignment: .top)
                     .clipped()
             }
@@ -588,8 +597,7 @@ struct ShotRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Image(nsImage: Thumbs.cover(url))
-                .resizable().aspectRatio(contentMode: .fill)
+            ThumbView(url: url, fill: true)
                 .frame(width: 60, height: 42, alignment: .top).clipped()
                 .background(Color.white)
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(Ink.pencil.opacity(0.2), lineWidth: 1))
