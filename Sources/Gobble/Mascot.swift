@@ -1,0 +1,620 @@
+import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
+
+enum Mood: String { case idle, blink, munch, chomp, happy }
+
+enum DialAction: String, CaseIterable, Identifiable {
+    case shot, long, pages, belly, library, settings
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .shot: return "snap"
+        case .long: return "long shot"
+        case .pages: return "page shot"
+        case .belly: return "my belly"
+        case .library: return "sketchbook"
+        case .settings: return "settings"
+        }
+    }
+    /// where it sits around the face, degrees, 0 = right, going clockwise
+    var angle: Double {
+        switch self {
+        case .shot: return -150
+        case .long: return -90
+        case .pages: return -30
+        case .belly: return 30
+        case .library: return 90
+        case .settings: return 150
+        }
+    }
+}
+
+@MainActor
+final class MascotModel: ObservableObject {
+    @Published var mood: Mood = .idle
+    @Published var shown = false
+    @Published var dialOpen = false
+    @Published var bubble: String?
+    @Published var belly: [URL] = []
+    @Published var dropTargeted = false { didSet { refreshMood() } }
+    @Published var offer: [URL] = []      // finder selection waiting for a yes
+    @Published var hovering = false
+    var busyEating = false
+    var lastTouch = Date()
+
+    func touch() { lastTouch = Date() }
+
+    func refreshMood() {
+        if busyEating { return }
+        mood = dropTargeted ? .munch : .idle
+    }
+
+    func say(_ s: String, for seconds: Double = 2.4) {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { bubble = s }
+        let current = s
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            if self?.bubble == current { withAnimation(.easeOut(duration: 0.2)) { self?.bubble = nil } }
+        }
+    }
+
+    nonisolated static func edible(_ u: URL) -> Bool {
+        guard let t = UTType(filenameExtension: u.pathExtension.lowercased()) else { return false }
+        return t.conforms(to: .image) || t.conforms(to: .pdf)
+    }
+}
+
+// MARK: - the face
+
+struct MascotFace: View {
+    @ObservedObject var model: MascotModel
+    var size: CGFloat = 104
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.14)) { ctx in
+            let tick = Int(ctx.date.timeIntervalSinceReferenceDate / 0.14)
+            // "line boil": the drawing shivers a tiny bit, like a hand-drawn cartoon
+            let wob = [(-0.7, 1.0, 0.0), (0.5, 1.006, 0.4), (0.1, 0.996, -0.3)][tick % 3]
+            let bob = sin(ctx.date.timeIntervalSinceReferenceDate * 2.2) * 2.5
+            Group {
+                if let img = Art.mascot(model.mood.rawValue) {
+                    Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                } else {
+                    Circle().fill(Ink.paper)
+                }
+            }
+            .frame(width: size, height: size * 1.09)
+            .rotationEffect(.degrees(wob.0 + (model.dropTargeted ? sin(Double(tick)) * 4 : 0)))
+            .scaleEffect(wob.1 * (model.dropTargeted ? 1.12 : 1) * (model.hovering ? 1.04 : 1))
+            .offset(x: wob.2, y: model.dialOpen ? 0 : bob)
+            .shadow(color: .black.opacity(0.18), radius: 6, y: 4)
+        }
+    }
+}
+
+struct DialIcon: View {
+    let action: DialAction
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width, h = size.height
+            var p = Path()
+            let ink = GraphicsContext.Shading.color(Ink.pencil)
+            let style = StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)
+            switch action {
+            case .shot:
+                // corner brackets of a selection box
+                let r = CGRect(x: w * 0.2, y: h * 0.25, width: w * 0.6, height: h * 0.5)
+                let l: CGFloat = 6
+                for (c, dx, dy) in [(CGPoint(x: r.minX, y: r.minY), 1.0, 1.0), (CGPoint(x: r.maxX, y: r.minY), -1.0, 1.0),
+                                    (CGPoint(x: r.minX, y: r.maxY), 1.0, -1.0), (CGPoint(x: r.maxX, y: r.maxY), -1.0, -1.0)] {
+                    p.move(to: CGPoint(x: c.x + l * dx, y: c.y)); p.addLine(to: c); p.addLine(to: CGPoint(x: c.x, y: c.y + l * dy))
+                }
+                p.addEllipse(in: CGRect(x: w / 2 - 3, y: h / 2 - 3, width: 6, height: 6))
+            case .long:
+                p.addRoundedRect(in: CGRect(x: w * 0.32, y: h * 0.14, width: w * 0.36, height: h * 0.72), cornerSize: CGSize(width: 3, height: 3))
+                for y in [0.3, 0.42, 0.54] { p.move(to: CGPoint(x: w * 0.4, y: h * y)); p.addLine(to: CGPoint(x: w * 0.6, y: h * y)) }
+                p.move(to: CGPoint(x: w * 0.5, y: h * 0.62)); p.addLine(to: CGPoint(x: w * 0.5, y: h * 0.78))
+                p.move(to: CGPoint(x: w * 0.43, y: h * 0.71)); p.addLine(to: CGPoint(x: w * 0.5, y: h * 0.78)); p.addLine(to: CGPoint(x: w * 0.57, y: h * 0.71))
+            case .pages:
+                p.addRect(CGRect(x: w * 0.36, y: h * 0.18, width: w * 0.36, height: h * 0.48))
+                p.move(to: CGPoint(x: w * 0.28, y: h * 0.3)); p.addLine(to: CGPoint(x: w * 0.28, y: h * 0.78))
+                p.addLine(to: CGPoint(x: w * 0.62, y: h * 0.78)); p.addLine(to: CGPoint(x: w * 0.62, y: h * 0.7))
+                for y in [0.3, 0.4, 0.5] { p.move(to: CGPoint(x: w * 0.43, y: h * y)); p.addLine(to: CGPoint(x: w * 0.64, y: h * y)) }
+            case .belly:
+                p.addEllipse(in: CGRect(x: w * 0.22, y: h * 0.3, width: w * 0.56, height: h * 0.5))
+                p.move(to: CGPoint(x: w * 0.36, y: h * 0.3)); p.addQuadCurve(to: CGPoint(x: w * 0.64, y: h * 0.3), control: CGPoint(x: w * 0.5, y: h * 0.12))
+                p.move(to: CGPoint(x: w * 0.4, y: h * 0.55)); p.addLine(to: CGPoint(x: w * 0.6, y: h * 0.55))
+            case .library:
+                p.addRoundedRect(in: CGRect(x: w * 0.24, y: h * 0.2, width: w * 0.52, height: h * 0.62), cornerSize: CGSize(width: 3, height: 3))
+                p.move(to: CGPoint(x: w * 0.33, y: h * 0.2)); p.addLine(to: CGPoint(x: w * 0.33, y: h * 0.82))
+                for y in [0.34, 0.46] { p.move(to: CGPoint(x: w * 0.42, y: h * y)); p.addLine(to: CGPoint(x: w * 0.66, y: h * y)) }
+            case .settings:
+                let c = CGPoint(x: w / 2, y: h / 2)
+                p.addEllipse(in: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12))
+                for i in 0..<8 {
+                    let a = Double(i) * .pi / 4
+                    p.move(to: CGPoint(x: c.x + cos(a) * 9, y: c.y + sin(a) * 9))
+                    p.addLine(to: CGPoint(x: c.x + cos(a) * 13, y: c.y + sin(a) * 13))
+                }
+            }
+            ctx.stroke(p, with: ink, style: style)
+        }
+    }
+}
+
+struct DialButton: View {
+    let action: DialAction
+    let open: Bool
+    let badge: Int
+    let tap: () -> Void
+    @State private var hover = false
+    let radius: CGFloat = 112
+
+    var body: some View {
+        let a = action.angle * .pi / 180
+        Button(action: tap) {
+            ZStack {
+                SketchCircle(seed: Int(action.angle) + 200).fill(hover ? Ink.highlighter : Ink.paper)
+                SketchCircle(seed: (Int(action.angle) + 200) + 3).stroke(Ink.pencil, style: .init(lineWidth: 1.8, lineCap: .round))
+                DialIcon(action: action).frame(width: 34, height: 34)
+                if badge > 0 {
+                    Text("\(badge)").font(Fonts.hand(11)).foregroundStyle(Ink.pencil)
+                        .frame(width: 20, height: 20)
+                        .background(SketchCircle(seed: 2).fill(Ink.redPencil.opacity(0.85)))
+                        .overlay(SketchCircle(seed: 5).stroke(Ink.pencil, lineWidth: 1.2))
+                        .offset(x: 18, y: -18)
+                }
+            }
+            .frame(width: 50, height: 50)
+            .overlay(alignment: .bottom) {
+                Text(action.label).font(Fonts.hand(12)).foregroundStyle(Ink.pencil)
+                    .fixedSize()
+                    .padding(.horizontal, 6)
+                    .background(Ink.paper.opacity(0.9), in: Capsule())
+                    .offset(y: 22)
+                    .opacity(hover ? 1 : 0)
+            }
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .scaleEffect(open ? (hover ? 1.12 : 1) : 0.2)
+        .opacity(open ? 1 : 0)
+        .offset(x: open ? cos(a) * radius : 0, y: open ? sin(a) * radius : 0)
+        .rotationEffect(.degrees(hover ? -4 : 0))
+        .animation(.spring(response: 0.38, dampingFraction: 0.62).delay(open ? Double(DialAction.allCases.firstIndex(of: action)!) * 0.03 : 0), value: open)
+        .animation(.spring(response: 0.2), value: hover)
+    }
+}
+
+struct Bubble: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(Fonts.hand(13))
+            .foregroundStyle(Ink.pencil)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .sketched(radius: 14, fill: Ink.paper, width: 1.6, seed: text.count)
+            .fixedSize()
+    }
+}
+
+struct MascotView: View {
+    @ObservedObject var model: MascotModel
+    let act: (DialAction) -> Void
+    let eat: ([URL]) -> Void
+    let acceptOffer: (Bool) -> Void
+    let moveBy: (CGPoint) -> Void
+    let dragEnded: () -> Void
+
+    @State private var dragOrigin: CGPoint?
+
+    var body: some View {
+        ZStack {
+            ForEach(DialAction.allCases) { a in
+                DialButton(action: a, open: model.dialOpen, badge: a == .belly ? model.belly.count : 0) { act(a) }
+            }
+
+            MascotFace(model: model)
+                .onHover { h in model.hovering = h; model.touch() }
+                .gesture(
+                    DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                        .onChanged { _ in
+                            let m = NSEvent.mouseLocation
+                            if dragOrigin == nil { dragOrigin = m }
+                            moveBy(CGPoint(x: m.x - dragOrigin!.x, y: m.y - dragOrigin!.y))
+                            dragOrigin = m
+                        }
+                        .onEnded { _ in dragOrigin = nil; dragEnded() }
+                )
+                .onTapGesture {
+                    model.touch()
+                    withAnimation { model.dialOpen.toggle() }
+                    Sound.play("Tink")
+                }
+                .onDrop(of: [.fileURL], isTargeted: $model.dropTargeted) { providers in
+                    load(providers)
+                    return true
+                }
+
+            if let b = model.bubble {
+                Bubble(text: b)
+                    .offset(y: model.dialOpen ? -170 : -84)
+                    .transition(.scale(scale: 0.4, anchor: .bottom).combined(with: .opacity))
+            }
+
+            if !model.offer.isEmpty && !model.dialOpen {
+                VStack(spacing: 6) {
+                    Bubble(text: "eat \(model.offer.count == 1 ? "this file" : "these \(model.offer.count) files")?")
+                    HStack(spacing: 8) {
+                        Button("yum!") { acceptOffer(true) }.buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: 4, size: 13))
+                        Button("nah") { acceptOffer(false) }.buttonStyle(SketchButtonStyle(seed: 8, size: 13))
+                    }
+                }
+                .offset(y: 100)
+                .transition(.scale(scale: 0.5, anchor: .top).combined(with: .opacity))
+            }
+        }
+        .frame(width: 380, height: 380)
+        .scaleEffect(model.shown ? 1 : 0.05)
+        .opacity(model.shown ? 1 : 0)
+        .animation(.spring(response: 0.42, dampingFraction: 0.58), value: model.shown)
+    }
+
+    private func load(_ providers: [NSItemProvider]) {
+        let group = DispatchGroup()
+        var urls: [URL] = []
+        let lock = NSLock()
+        for p in providers {
+            group.enter()
+            _ = p.loadObject(ofClass: URL.self) { u, _ in
+                if let u { lock.lock(); urls.append(u); lock.unlock() }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) { eat(urls) }
+    }
+}
+
+// MARK: - window
+
+final class FloatingPanel: NSPanel {
+    init(size: CGSize) {
+        super.init(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        level = .floating
+        isFloatingPanel = true
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        isReleasedWhenClosed = false
+    }
+    override var canBecomeKey: Bool { true }
+}
+
+@MainActor
+final class MascotController {
+    let model = MascotModel()
+    private var panel: FloatingPanel?
+    private var bellyPanel: FloatingPanel?
+    private var fly: FlyOverlay?
+    private var timers: [Timer] = []
+    var onAction: ((DialAction) -> Void)?
+
+    var isShown: Bool { model.shown }
+
+    private func makePanel() -> FloatingPanel {
+        let p = FloatingPanel(size: CGSize(width: 380, height: 380))
+        let view = MascotView(model: model,
+                              act: { [weak self] a in self?.handle(a) },
+                              eat: { [weak self] urls in self?.eat(urls, from: nil) },
+                              acceptOffer: { [weak self] yes in self?.answerOffer(yes) },
+                              moveBy: { [weak self] d in self?.move(by: d) },
+                              dragEnded: { [weak self] in self?.positionBelly() })
+        let host = NSHostingView(rootView: view)
+        host.frame = CGRect(x: 0, y: 0, width: 380, height: 380)
+        p.contentView = host
+        return p
+    }
+
+    func toggle() { model.shown ? hide() : show() }
+
+    func show(at point: CGPoint? = nil) {
+        if panel == nil { panel = makePanel() }
+        guard let panel else { return }
+        let front = NSWorkspace.shared.frontmostApplication
+        let mouse = point ?? NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main!
+        var o = CGPoint(x: mouse.x - 190, y: mouse.y - 190)
+        let vf = screen.visibleFrame
+        o.x = min(max(o.x, vf.minX - 60), vf.maxX - 320)
+        o.y = min(max(o.y, vf.minY - 60), vf.maxY - 320)
+        panel.setFrameOrigin(o)
+        panel.orderFrontRegardless()
+        model.dialOpen = false
+        model.touch()
+        DispatchQueue.main.async { self.model.shown = true }
+        Sound.play("Pop")
+        startTimers()
+        if front?.bundleIdentifier == "com.apple.finder" { checkFinder() }
+        if !model.belly.isEmpty { model.say("\(model.belly.count) in my belly") }
+    }
+
+    func hide() {
+        model.shown = false
+        model.dialOpen = false
+        model.offer = []
+        stopTimers()
+        hideBelly()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            if self?.model.shown == false { self?.panel?.orderOut(nil) }
+        }
+    }
+
+    func escape() {
+        guard model.shown else { return }
+        if bellyPanel?.isVisible == true { hideBelly() }
+        else if model.dialOpen { withAnimation { model.dialOpen = false } }
+        else { hide() }
+    }
+
+    private func move(by d: CGPoint) {
+        guard let panel else { return }
+        panel.setFrameOrigin(CGPoint(x: panel.frame.minX + d.x, y: panel.frame.minY + d.y))
+        if bellyPanel?.isVisible == true { positionBelly() }
+        model.touch()
+    }
+
+    private func handle(_ a: DialAction) {
+        model.touch()
+        switch a {
+        case .belly:
+            if bellyPanel?.isVisible == true { hideBelly() } else { showBelly() }
+        default:
+            hide()
+            onAction?(a)
+        }
+    }
+
+    // MARK: idle life
+
+    private func startTimers() {
+        stopTimers()
+        let blink = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.model.mood == .idle, Double.random(in: 0...1) < 0.12 else { return }
+                self.model.mood = .blink
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.13) { if self.model.mood == .blink { self.model.mood = .idle } }
+            }
+        }
+        let tuck = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, Prefs.shared.autoTuck, self.model.shown, !self.model.hovering, !self.model.busyEating,
+                      self.bellyPanel?.isVisible != true, self.model.offer.isEmpty,
+                      Date().timeIntervalSince(self.model.lastTouch) > (self.model.dialOpen ? 14 : 8) else { return }
+                self.hide()
+            }
+        }
+        timers = [blink, tuck]
+    }
+    private func stopTimers() { timers.forEach { $0.invalidate() }; timers = [] }
+
+    // MARK: eating
+
+    private var mouthPoint: CGPoint {
+        guard let f = panel?.frame else { return NSEvent.mouseLocation }
+        return CGPoint(x: f.midX + 2, y: f.midY - 30)
+    }
+
+    func eat(_ urls: [URL], from origin: CGRect?) {
+        model.touch()
+        let food = urls.filter(MascotModel.edible)
+        if food.isEmpty {
+            if !urls.isEmpty { model.say("bleh. I only eat pictures and PDFs") }
+            model.dropTargeted = false
+            return
+        }
+        model.busyEating = true
+        let start = origin ?? CGRect(origin: CGPoint(x: mouthPoint.x - 40, y: mouthPoint.y + 120), size: CGSize(width: 80, height: 40))
+        if fly == nil { fly = FlyOverlay() }
+        model.mood = .munch
+        fly?.launch(food, from: start, to: mouthPoint) { [weak self] in
+            guard let self else { return }
+            self.chomp(times: min(food.count, 3)) {
+                self.model.belly += food.filter { !self.model.belly.contains($0) }
+                self.model.mood = .happy
+                Sound.play("Purr")
+                self.model.say(["nom nom!", "yum. \(self.model.belly.count) in my belly", "tasty!", "more please"].randomElement()!)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
+                    self.model.busyEating = false
+                    self.model.refreshMood()
+                }
+                if self.bellyPanel?.isVisible == true { self.showBelly() }
+            }
+        }
+    }
+
+    private func chomp(times: Int, done: @escaping () -> Void) {
+        guard times > 0 else { done(); return }
+        model.mood = .chomp
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            self.model.mood = .munch
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.chomp(times: times - 1, done: done) }
+        }
+    }
+
+    // MARK: finder
+
+    private var offerOrigin: CGRect?
+
+    private func checkFinder() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let script = """
+            tell application "Finder"
+                set out to ""
+                repeat with i in (get selection)
+                    set out to out & POSIX path of (i as alias) & linefeed
+                end repeat
+                try
+                    set b to bounds of front window
+                    set out to out & "@@" & (item 1 of b) & "," & (item 2 of b) & "," & (item 3 of b) & "," & (item 4 of b)
+                end try
+                return out
+            end tell
+            """
+            var err: NSDictionary?
+            let res = NSAppleScript(source: script)?.executeAndReturnError(&err).stringValue ?? ""
+            let parts = res.components(separatedBy: "@@")
+            let urls = parts[0].split(separator: "\n").map { URL(fileURLWithPath: String($0)) }.filter(MascotModel.edible)
+            var origin: CGRect?
+            if parts.count > 1 {
+                let n = parts[1].split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+                if n.count == 4 { origin = Geo.toCocoa(CGRect(x: n[0], y: n[1], width: n[2] - n[0], height: n[3] - n[1])) }
+            }
+            DispatchQueue.main.async {
+                guard !urls.isEmpty, self.model.shown else { return }
+                self.offerOrigin = origin
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { self.model.offer = urls }
+            }
+        }
+    }
+
+    private func answerOffer(_ yes: Bool) {
+        let urls = model.offer
+        withAnimation { model.offer = [] }
+        if yes { eat(urls, from: offerOrigin) } else { model.say("ok, maybe later") }
+    }
+
+    // MARK: belly panel
+
+    private func showBelly() {
+        if bellyPanel == nil {
+            let p = FloatingPanel(size: CGSize(width: 300, height: 430))
+            p.hasShadow = true
+            let host = NSHostingView(rootView: BellyView(model: model, close: { [weak self] in self?.hideBelly() }))
+            p.contentView = host
+            bellyPanel = p
+        }
+        positionBelly()
+        bellyPanel?.orderFrontRegardless()
+        bellyPanel?.makeKey()
+    }
+
+    private func positionBelly() {
+        guard let b = bellyPanel, let f = panel?.frame else { return }
+        let screen = NSScreen.screens.first { $0.frame.intersects(f) } ?? NSScreen.main!
+        var x = f.maxX - 50
+        if x + b.frame.width > screen.visibleFrame.maxX { x = f.minX + 50 - b.frame.width }
+        let y = min(max(f.midY - b.frame.height / 2, screen.visibleFrame.minY), screen.visibleFrame.maxY - b.frame.height)
+        b.setFrameOrigin(CGPoint(x: x, y: y))
+    }
+
+    private func hideBelly() { bellyPanel?.orderOut(nil) }
+}
+
+// MARK: - files flying into the mouth
+
+@MainActor
+final class FlyOverlay {
+    private var panel: NSPanel?
+    private let state = FlyState()
+
+    func launch(_ urls: [URL], from: CGRect, to: CGPoint, done: @escaping () -> Void) {
+        let union = NSScreen.screens.reduce(CGRect.null) { $0.union($1.frame) }
+        if panel == nil {
+            let p = NSPanel(contentRect: union, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isOpaque = false; p.backgroundColor = .clear; p.hasShadow = false
+            p.level = .statusBar; p.ignoresMouseEvents = true
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            p.contentView = NSHostingView(rootView: FlyView(state: state))
+            panel = p
+        }
+        panel?.setFrame(union, display: false)
+        panel?.orderFrontRegardless()
+        // convert to the overlay's flipped SwiftUI space
+        func local(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - union.minX, y: union.maxY - p.y) }
+        let shown = Array(urls.prefix(12))
+        state.items = shown.enumerated().map { i, u in
+            let sx = from.minX + CGFloat.random(in: 0.2...0.8) * from.width
+            let sy = from.minY + CGFloat.random(in: 0.2...0.8) * from.height
+            return FlyItem(id: i, icon: Thumbs.icon(u), start: local(CGPoint(x: sx, y: sy)), end: local(to), delay: Double(i) * 0.07)
+        }
+        let total = 0.62 + Double(shown.count) * 0.07
+        DispatchQueue.main.asyncAfter(deadline: .now() + total) {
+            self.state.items = []
+            self.panel?.orderOut(nil)
+            done()
+        }
+    }
+}
+
+struct FlyItem: Identifiable {
+    let id: Int
+    let icon: NSImage
+    let start: CGPoint
+    let end: CGPoint
+    let delay: Double
+}
+
+final class FlyState: ObservableObject { @Published var items: [FlyItem] = [] }
+
+struct FlyView: View {
+    @ObservedObject var state: FlyState
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(state.items) { FlyingThing(item: $0) }
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct FlyingThing: View {
+    let item: FlyItem
+    @State private var go = false
+    var body: some View {
+        // a little arc: up first, then a swoop down into the mouth
+        let p = go ? item.end : item.start
+        Image(nsImage: item.icon)
+            .resizable().aspectRatio(contentMode: .fit)
+            .frame(width: 64, height: 64)
+            .padding(4)
+            .background(Color.white)
+            .overlay(Rectangle().stroke(Ink.pencil, lineWidth: 1.5))
+            .rotationEffect(.degrees(go ? 220 : Double.random(in: -12...12)))
+            .scaleEffect(go ? 0.12 : 1)
+            .opacity(go ? 0.2 : 1)
+            .position(p)
+            .onAppear {
+                withAnimation(.timingCurve(0.55, -0.35, 0.75, 0.9, duration: 0.55).delay(item.delay)) { go = true }
+            }
+    }
+}
+
+enum Thumbs {
+    private static let cache = NSCache<NSString, NSImage>()
+
+    static func icon(_ u: URL, size: Int = 220) -> NSImage {
+        let mod = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate?.timeIntervalSince1970) ?? 0
+        let key = "\(u.path)|\(size)|\(mod)" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        let img = make(u, size: size)
+        cache.setObject(img, forKey: key)
+        return img
+    }
+
+    private static func make(_ u: URL, size: Int) -> NSImage {
+        if let src = CGImageSourceCreateWithURL(u as CFURL, nil),
+           let t = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                                               kCGImageSourceThumbnailMaxPixelSize: size,
+                                                               kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary) {
+            return NSImage(cgImage: t, size: .zero)
+        }
+        if u.pathExtension.lowercased() == "pdf", let doc = CGPDFDocument(u as CFURL), let p = doc.page(at: 1), let img = Exporter.render(p, scale: 0.5) {
+            return NSImage(cgImage: img, size: .zero)
+        }
+        return NSWorkspace.shared.icon(forFile: u.path)
+    }
+}

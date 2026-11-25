@@ -1,0 +1,175 @@
+import AppKit
+import SwiftUI
+
+/// `Gobble --selftest <folder>` checks the stitching, page cutting and exports on fake pages,
+/// and renders every screen to a PNG so the UI can be looked at without clicking around.
+@MainActor
+enum SelfTest {
+    static func run(out: URL) {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: out, withIntermediateDirectories: true)
+        var report: [String] = []
+        func log(_ s: String) { report.append(s); print(s) }
+
+        // 1. stitching against pages where we know the right answer
+        let cases: [(String, Int, Int, [Int], Bool)] = [
+            ("plain page", 0, 0, [430, 430, 300, 512, 430, 430, 430, 430, 430, 430, 430, 430], false),
+            ("sticky header + footer", 90, 60, [380, 380, 210, 380, 380, 380, 380, 380, 380, 380, 380, 380, 380], false),
+            ("blank gaps + repeating rows", 70, 0, [400, 260, 400, 400, 400, 333, 400, 400, 400, 400, 400, 400], true),
+            ("tiny steps", 0, 40, [60, 75, 90, 120, 60, 200, 60, 60, 60, 60], false),
+        ]
+        for (name, header, footer, steps, gaps) in cases {
+            let page = fakePage(width: 900, height: 3600, gaps: gaps)
+            let view = 820
+            let body = view - header - footer
+            var offs = [0]
+            for s in steps { offs.append(min(offs.last! + s, page.height - body)) }
+            offs.append(offs.last!) // scrolled into the end
+            let frames = offs.map { frame(page: page, offset: $0, view: view, header: header, footer: footer) }
+            let st = Stitcher(first: frames[0])
+            var trail: [String] = []
+            for (i, f) in frames.dropFirst().enumerated() {
+                trail.append("\(st.add(f, expected: offs[i + 1] - offs[i]))")
+            }
+            let expectH = header + min(page.height, offs.last! + body) + footer
+            guard let got = st.result() else { log("✗ \(name): no result"); continue }
+            let expected = frame(page: page, offset: 0, view: expectH, header: header, footer: footer)
+            let diff = meanDiff(got, expected)
+            let ok = got.height == expectH && diff < 1.0
+            log("\(ok ? "✓" : "✗") stitch \(name): got \(got.height)px want \(expectH)px, diff \(String(format: "%.2f", diff))")
+            if !ok { log("   steps: \(trail.joined(separator: " "))") }
+            try? Exporter.writePNG(got, to: out.appendingPathComponent("stitch-\(name.replacingOccurrences(of: " ", with: "_")).png"))
+        }
+
+        // 2. page cutting should land in white space, not through text
+        let tall = fakePage(width: 900, height: 5200, gaps: true)
+        let cuts = Paginator.cuts(for: tall, pageHeight: 1270)
+        let sig = Signature(tall)
+        let bad = cuts.dropFirst().filter { sig.busy[$0.top] > 30 }
+        log("\(bad.isEmpty ? "✓" : "✗") page cuts: \(cuts.count) pages, \(bad.count) cut through ink, heights \(cuts.map(\.height))")
+
+        // 3. exports
+        let pages = cuts.compactMap { Pixels.crop(tall, top: $0.top, height: $0.height) }
+        do {
+            let pdf = out.appendingPathComponent("test.pdf")
+            try Exporter.writePDF(pages.map { .image($0, scale: 2) }, to: pdf, style: .a4, margin: 24)
+            let n = CGPDFDocument(pdf as CFURL)?.numberOfPages ?? 0
+            log("\(n == pages.count ? "✓" : "✗") pdf: \(n) pages")
+            let docx = out.appendingPathComponent("test.docx")
+            try Exporter.writeDOCX(pages, to: docx, style: .a4)
+            log("\(fm.fileExists(atPath: docx.path) ? "✓" : "✗") docx: \((try? fm.attributesOfItem(atPath: docx.path)[.size] as? Int) ?? 0) bytes")
+            let png = out.appendingPathComponent("test.png")
+            try Exporter.writePNG(tall, to: png)
+            log("✓ png")
+            // a pile of mixed files through the belly path
+            let mixed = Exporter.pages(from: [png, pdf])
+            log("✓ mixed files -> \(mixed.count) pages")
+        } catch { log("✗ export: \(error)") }
+
+        // 4. screens
+        let model = MascotModel()
+        model.shown = true
+        model.dialOpen = true
+        model.bubble = "nom nom!"
+        model.belly = [out.appendingPathComponent("test.png"), out.appendingPathComponent("test.pdf")]
+        snap(MascotView(model: model, act: { _ in }, eat: { _ in }, acceptOffer: { _ in }, moveBy: { _ in }, dragEnded: {}), "mascot-dial", out)
+        let m2 = MascotModel(); m2.shown = true; m2.offer = [out.appendingPathComponent("test.png")]
+        snap(MascotView(model: m2, act: { _ in }, eat: { _ in }, acceptOffer: { _ in }, moveBy: { _ in }, dragEnded: {}), "mascot-offer", out)
+        snap(BellyView(model: model, close: {}), "belly", out)
+        snap(SettingsView(), "settings", out)
+        snap(OnboardingView(done: {}), "onboarding", out)
+        let hm = CaptureHUDModel(); hm.frames = 7; hm.height = 5321; hm.pages = true
+        snap(CaptureHUDView(model: hm, stop: {}, cancel: {}), "hud", out)
+        let fake = Shot(file: "test.png", kind: .pages, created: Date(), title: "Page Shot test", pages: 4)
+        snap(ResultCardView(shot: fake, url: out.appendingPathComponent("test.png"), close: {}, save: { _ in }, feed: {}, open: {}), "result-card", out)
+        snap(LibraryView().frame(width: 1000, height: 700), "library", out)
+        let files = ["test.png", "stitch-sticky_header_+_footer.png", "stitch-plain_page.png", "test.pdf"]
+        let kinds: [ShotKind] = [.shot, .long, .pages, .gobbled]
+        let cards = HStack(alignment: .top, spacing: 26) {
+            ForEach(0..<4, id: \.self) { i in
+                Card(shot: Shot(file: files[i], kind: kinds[i], created: Date(), title: "\(kinds[i].label) \(i + 1)", text: "hello world", starred: i == 1, pages: i == 2 ? 5 : 1),
+                     url: out.appendingPathComponent(files[i]), picked: i == 3, query: i == 0 ? "world" : "")
+                    .frame(width: 210)
+            }
+        }
+        .padding(40)
+        .background(PaperBackground())
+        snap(cards, "cards", out)
+
+        try? report.joined(separator: "\n").write(to: out.appendingPathComponent("report.txt"), atomically: true, encoding: .utf8)
+    }
+
+    private static func snap<V: View>(_ v: V, _ name: String, _ out: URL) {
+        let r = ImageRenderer(content: v.environment(\.colorScheme, .light))
+        r.scale = 2
+        guard let img = r.cgImage else { print("✗ snap \(name)"); return }
+        try? Exporter.writePNG(img, to: out.appendingPathComponent("ui-\(name).png"))
+        print("✓ snap \(name) \(img.width)x\(img.height)")
+    }
+
+    /// a fake web page: lines of "text", boxes, optional empty stretches and identical repeated rows
+    static func fakePage(width: Int, height: Int, gaps: Bool) -> CGImage {
+        let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        var rng = Wobble(42)
+        var y = 30 // from the top
+        var line = 0
+        while y < height - 40 {
+            line += 1
+            if gaps && line % 23 == 0 { y += 260; continue }                  // big empty stretch
+            if gaps && (line / 10) % 5 == 2 {                                  // identical list rows
+                ctx.setFillColor(CGColor(gray: 0.3, alpha: 1))
+                ctx.fill(CGRect(x: 40, y: height - y - 14, width: 300, height: 14))
+                y += 34; continue
+            }
+            if line % 9 == 0 {
+                ctx.setFillColor(CGColor(red: CGFloat(abs(rng.next())), green: 0.5, blue: CGFloat(abs(rng.next())), alpha: 1))
+                ctx.fill(CGRect(x: 40, y: height - y - 120, width: width - 80, height: 120))
+                y += 150; continue
+            }
+            // a line of words: dark blocks of random width
+            var x = 40
+            ctx.setFillColor(CGColor(gray: 0.12, alpha: 1))
+            while x < width - 80 {
+                let w = 20 + Int(abs(rng.next()) * 70)
+                ctx.fill(CGRect(x: x, y: height - y - 16, width: min(w, width - 40 - x), height: 16))
+                x += w + 12
+            }
+            y += 32
+        }
+        return ctx.makeImage()!
+    }
+
+    /// what the screen would show at a scroll offset, with optional sticky header and footer bars
+    static func frame(page: CGImage, offset: Int, view: Int, header: Int, footer: Int) -> CGImage {
+        let w = page.width
+        let ctx = CGContext(data: nil, width: w, height: view, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        // page content: its row `offset` sits right under the header
+        ctx.draw(page, in: CGRect(x: 0, y: view - header + offset - page.height, width: w, height: page.height))
+        if header > 0 {
+            ctx.setFillColor(CGColor(red: 0.2, green: 0.3, blue: 0.7, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: view - header, width: w, height: header))
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+            ctx.fill(CGRect(x: 30, y: view - header + 30, width: 160, height: 20))
+        }
+        if footer > 0 {
+            ctx.setFillColor(CGColor(red: 0.8, green: 0.3, blue: 0.2, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: footer))
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+            ctx.fill(CGRect(x: w - 200, y: 18, width: 150, height: 16))
+        }
+        return ctx.makeImage()!
+    }
+
+    static func meanDiff(_ a: CGImage, _ b: CGImage) -> Double {
+        let sa = Signature(a), sb = Signature(b)
+        let rows = min(sa.rows, sb.rows)
+        guard rows > 0 else { return 999 }
+        var t = 0
+        for r in 0..<rows { t += sa.rowDiff(r, sb, r) }
+        return Double(t) / Double(rows * Signature.cols) + Double(abs(sa.rows - sb.rows))
+    }
+}
