@@ -172,6 +172,11 @@ final class Library: ObservableObject {
         return Exporter.images(from: [url(s)])
     }
 
+    func sources(_ s: Shot) -> [PageSource] {
+        if let src = sourceURL(s), let img = Exporter.loadImage(src) { return [.image(img, scale: Exporter.imageScale(img))] }
+        return Exporter.sources(from: [url(s)])
+    }
+
     func fullImage(_ s: Shot) -> CGImage? {
         if let src = sourceURL(s), let img = Exporter.loadImage(src) { return img }
         if url(s).pathExtension.lowercased() == "pdf" { return Exporter.tallImage(from: [url(s)]) }
@@ -181,15 +186,12 @@ final class Library: ObservableObject {
     func export(_ list: [Shot], as format: ExportFormat, to dest: URL) throws {
         switch format {
         case .pdf:
-            var pages: [PageSource] = []
-            for s in list {
-                if s.kind == .shot || s.kind == .long || s.kind == .pages || url(s).pathExtension.lowercased() != "pdf" {
-                    pages += pageImages(s).map { .image($0, scale: Exporter.imageScale($0)) }
-                } else {
-                    pages += Exporter.pages(from: [url(s)])
-                }
+            if list.count == 1, list[0].kind == .pages {
+                // a page shot is already cut into pages
+                try Exporter.writePDF(pageImages(list[0]).map { .image($0, scale: Exporter.imageScale($0)) }, to: dest)
+            } else {
+                try Exporter.writeCombined(list.flatMap { sources($0) }, to: dest)
             }
-            try Exporter.writePDF(pages, to: dest)
         case .png:
             let imgs = list.compactMap { fullImage($0) }
             guard let img = imgs.count == 1 ? imgs.first : Pixels.stack(imgs.map { $0 }) else { return }

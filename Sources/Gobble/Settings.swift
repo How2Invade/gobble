@@ -42,12 +42,19 @@ enum PageStyle: String, CaseIterable, Identifiable {
     }
 }
 
+enum PDFLayout: String, CaseIterable, Identifiable {
+    case flow, single
+    var id: String { rawValue }
+    var label: String { self == .flow ? "flowing" : "one per page" }
+}
+
 final class Prefs: ObservableObject {
     static let shared = Prefs()
     private let d = UserDefaults.standard
 
     @Published var trigger: TriggerKey { didSet { d.set(trigger.rawValue, forKey: "trigger") } }
     @Published var pageStyle: PageStyle { didSet { d.set(pageStyle.rawValue, forKey: "pageStyle") } }
+    @Published var layout: PDFLayout { didSet { d.set(layout.rawValue, forKey: "layout") } }
     @Published var copyToClipboard: Bool { didSet { d.set(copyToClipboard, forKey: "copy") } }
     @Published var showMenuBarIcon: Bool { didSet { d.set(showMenuBarIcon, forKey: "menubar"); NotificationCenter.default.post(name: .gobbleMenuBarChanged, object: nil) } }
     @Published var playSounds: Bool { didSet { d.set(playSounds, forKey: "sounds") } }
@@ -68,6 +75,7 @@ final class Prefs: ObservableObject {
                               "sounds": true, "autoTuck": true, "margin": 24.0, "scrollDelay": 0.35])
         trigger = TriggerKey(rawValue: d.string(forKey: "trigger") ?? "") ?? .option
         pageStyle = PageStyle(rawValue: d.string(forKey: "pageStyle") ?? "") ?? .a4
+        layout = PDFLayout(rawValue: d.string(forKey: "layout") ?? "") ?? .flow
         copyToClipboard = d.bool(forKey: "copy")
         showMenuBarIcon = d.bool(forKey: "menubar")
         playSounds = d.bool(forKey: "sounds")

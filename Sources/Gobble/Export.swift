@@ -19,7 +19,7 @@ enum Exporter {
     // MARK: PDF
 
     static func writePDF(_ pages: [PageSource], to url: URL, style: PageStyle = Prefs.shared.pageStyle,
-                         margin: CGFloat = CGFloat(Prefs.shared.pageMargin)) throws {
+                         margin: CGFloat = CGFloat(Prefs.shared.pageMargin), centered: Bool = false) throws {
         guard let consumer = CGDataConsumer(url: url as CFURL),
               let ctx = CGContext(consumer: consumer, mediaBox: nil, [kCGPDFContextCreator as String: "Gobble"] as CFDictionary)
         else { throw NSError(domain: "Gobble", code: 1, userInfo: [NSLocalizedDescriptionKey: "couldn't write the PDF"]) }
@@ -31,15 +31,15 @@ enum Exporter {
                 var box = CGRect(origin: .zero, size: style.size ?? naturalPt)
                 // PDFs top out at 14400pt per side
                 if box.height > 14400 { box.size.height = 14400 }
-                ctx.beginPDFPage([kCGPDFContextMediaBox as String: NSValue(rect: box)] as CFDictionary)
+                ctx.beginPDFPage(pageInfo(box))
                 ctx.setFillColor(CGColor(gray: 1, alpha: 1))
                 ctx.fill(box)
                 let m = style.size == nil ? 0 : margin
                 let content = box.insetBy(dx: m, dy: m)
                 let s = min(content.width / CGFloat(img.width), content.height / CGFloat(img.height))
                 let w = CGFloat(img.width) * s, h = CGFloat(img.height) * s
-                // centered sideways, pinned to the top like a printed page
-                let r = CGRect(x: content.midX - w / 2, y: content.maxY - h, width: w, height: h)
+                // pinned to the top like a printed page, or centered when each picture gets its own page
+                let r = CGRect(x: content.midX - w / 2, y: centered ? content.midY - h / 2 : content.maxY - h, width: w, height: h)
                 ctx.interpolationQuality = .high
                 ctx.draw(img, in: r)
                 ctx.endPDFPage()
@@ -47,14 +47,14 @@ enum Exporter {
             case .pdfPage(let p):
                 let media = p.getBoxRect(.mediaBox)
                 let box = CGRect(origin: .zero, size: style.size ?? media.size)
-                ctx.beginPDFPage([kCGPDFContextMediaBox as String: NSValue(rect: box)] as CFDictionary)
+                ctx.beginPDFPage(pageInfo(box))
                 ctx.setFillColor(CGColor(gray: 1, alpha: 1))
                 ctx.fill(box)
                 let m = style.size == nil ? 0 : margin
                 let content = box.insetBy(dx: m, dy: m)
                 let s = min(content.width / media.width, content.height / media.height)
                 ctx.saveGState()
-                ctx.translateBy(x: content.midX - media.width * s / 2, y: content.maxY - media.height * s)
+                ctx.translateBy(x: content.midX - media.width * s / 2, y: centered ? content.midY - media.height * s / 2 : content.maxY - media.height * s)
                 ctx.scaleBy(x: s, y: s)
                 ctx.translateBy(x: -media.minX, y: -media.minY)
                 ctx.drawPDFPage(p)
@@ -63,6 +63,125 @@ enum Exporter {
             }
         }
         ctx.closePDF()
+    }
+
+    /// Puts a pile of files into one PDF the way a person would lay them out.
+    /// flow: pictures stack down the page one after another, a new page only when the current one is full.
+    /// single: one thing per page, centered.
+    static func writeCombined(_ sources: [PageSource], to url: URL, style: PageStyle = Prefs.shared.pageStyle,
+                              margin: CGFloat = CGFloat(Prefs.shared.pageMargin), layout: PDFLayout = Prefs.shared.layout) throws {
+        // a single picture, or no fixed page size: the page is just the picture
+        if style.size == nil || (sources.count == 1 && { if case .image = sources[0] { return true }; return false }()) {
+            try writePDF(sources, to: url, style: .screen, margin: 0)
+            return
+        }
+        if layout == .single {
+            try writePDF(sources, to: url, style: style, margin: margin, centered: true)
+            return
+        }
+        guard let page = style.size,
+              let consumer = CGDataConsumer(url: url as CFURL),
+              let ctx = CGContext(consumer: consumer, mediaBox: nil, [kCGPDFContextCreator as String: "Gobble"] as CFDictionary)
+        else { throw NSError(domain: "Gobble", code: 1, userInfo: [NSLocalizedDescriptionKey: "couldn't write the PDF"]) }
+
+        let box = CGRect(origin: .zero, size: page)
+        let content = box.insetBy(dx: margin, dy: margin)
+        let gap: CGFloat = 14
+        var y = content.maxY        // where the next picture's top goes
+        var open = false
+
+        func newPage() {
+            if open { ctx.endPDFPage() }
+            ctx.beginPDFPage(pageInfo(box))
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+            ctx.fill(box)
+            y = content.maxY
+            open = true
+        }
+        func pageIsEmpty() -> Bool { !open || y >= content.maxY }
+
+        for src in sources {
+            switch src {
+            case .pdfPage(let p):
+                // pages from real PDFs keep their own page
+                if open { ctx.endPDFPage(); open = false }
+                try writeOnePDFPage(p, ctx: ctx, box: box, content: content)
+            case .image(let img, let scale):
+                // never blow a small snip up past its real size, shrink big ones to fit the width
+                var ptPerPx = min(content.width / CGFloat(img.width), 1 / scale)
+                if !open { newPage() }
+                let room = y - content.minY
+                var h = CGFloat(img.height) * ptPerPx
+                if h > room && h * 0.85 <= room {
+                    // almost fits: shrink it a little rather than leave a gap
+                    ptPerPx *= room / h
+                    h = room
+                }
+                var pieces = [img]
+                if h > content.height {
+                    // too tall for any page: start in the space that's left, carry on over the next pages
+                    var firstPx = Int(room / ptPerPx)
+                    if room < content.height * 0.25 { newPage(); firstPx = Int(content.height / ptPerPx) }
+                    pieces = []
+                    if let c = Paginator.cuts(for: img, pageHeight: firstPx).first, let top = Pixels.crop(img, top: 0, height: c.height) {
+                        pieces.append(top)
+                        if let rest = Pixels.crop(img, top: c.height, height: img.height - c.height) {
+                            pieces += Paginator.cuts(for: rest, pageHeight: Int(content.height / ptPerPx)).compactMap { Pixels.crop(rest, top: $0.top, height: $0.height) }
+                        }
+                    }
+                }
+                for piece in pieces {
+                    let w = CGFloat(piece.width) * ptPerPx, ph = CGFloat(piece.height) * ptPerPx
+                    if y - ph < content.minY - 0.5 && !pageIsEmpty() { newPage() }
+                    let r = CGRect(x: content.midX - w / 2, y: y - ph, width: w, height: ph)
+                    ctx.interpolationQuality = .high
+                    ctx.draw(piece, in: r)
+                    // hairline so white screenshots don't melt into the white page
+                    ctx.setStrokeColor(CGColor(gray: 0.82, alpha: 1))
+                    ctx.setLineWidth(0.5)
+                    ctx.stroke(r.insetBy(dx: -0.25, dy: -0.25))
+                    y -= ph + gap
+                }
+            }
+        }
+        if open { ctx.endPDFPage() }
+        ctx.closePDF()
+    }
+
+    private static func writeOnePDFPage(_ p: CGPDFPage, ctx: CGContext, box: CGRect, content: CGRect) throws {
+        let media = p.getBoxRect(.mediaBox)
+        ctx.beginPDFPage(pageInfo(box))
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(box)
+        let s = min(content.width / media.width, content.height / media.height)
+        ctx.saveGState()
+        ctx.translateBy(x: content.midX - media.width * s / 2, y: content.midY - media.height * s / 2)
+        ctx.scaleBy(x: s, y: s)
+        ctx.translateBy(x: -media.minX, y: -media.minY)
+        ctx.drawPDFPage(p)
+        ctx.restoreGState()
+        ctx.endPDFPage()
+    }
+
+    /// pictures and PDF pages as they are, without cutting anything up
+    static func sources(from urls: [URL]) -> [PageSource] {
+        var out: [PageSource] = []
+        for url in urls {
+            if url.pathExtension.lowercased() == "pdf" {
+                guard let doc = CGPDFDocument(url as CFURL) else { continue }
+                for i in 1...max(doc.numberOfPages, 1) { if let pg = doc.page(at: i) { out.append(.pdfPage(pg)) } }
+            } else if let img = loadImage(url) {
+                out.append(.image(img, scale: imageScale(img)))
+            }
+        }
+        return out
+    }
+
+    /// the page size has to go in as raw CGRect bytes. anything else is silently ignored and you get Letter.
+    static func pageInfo(_ box: CGRect) -> CFDictionary {
+        var b = box
+        let data = Data(bytes: &b, count: MemoryLayout<CGRect>.size) as CFData
+        return [kCGPDFContextMediaBox as String: data] as CFDictionary
     }
 
     // MARK: PNG
@@ -85,7 +204,7 @@ enum Exporter {
     // MARK: DOCX
 
     /// A .docx is just a zip of a few XML files. One picture per page, sized to fit.
-    static func writeDOCX(_ images: [CGImage], to url: URL, style: PageStyle = Prefs.shared.pageStyle) throws {
+    static func writeDOCX(_ images: [CGImage], to url: URL, style: PageStyle = Prefs.shared.pageStyle, flow: Bool = Prefs.shared.layout == .flow) throws {
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory.appendingPathComponent("gobble-docx-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: tmp) }
@@ -106,11 +225,11 @@ enum Exporter {
             guard let data = pngData(img) else { continue }
             try data.write(to: tmp.appendingPathComponent("word/media/image\(n).png"))
             rels += "<Relationship Id=\"rIdImg\(n)\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/image\" Target=\"media/image\(n).png\"/>"
-            let s = min(maxW / CGFloat(img.width), maxH / CGFloat(img.height))
+            let s = min(maxW / CGFloat(img.width), maxH / CGFloat(img.height), 12700 / Exporter.imageScale(img))
             let cx = Int(CGFloat(img.width) * s), cy = Int(CGFloat(img.height) * s)
-            let br = i < images.count - 1 ? "<w:r><w:br w:type=\"page\"/></w:r>" : ""
+            let br = !flow && i < images.count - 1 ? "<w:r><w:br w:type=\"page\"/></w:r>" : ""
             body += """
-            <w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="\(cx)" cy="\(cy)"/><wp:docPr id="\(n)" name="Picture \(n)"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="\(n)" name="image\(n).png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImg\(n)"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="\(cx)" cy="\(cy)"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>\(br)</w:p>
+            <w:p><w:pPr><w:spacing w:after="240"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="\(cx)" cy="\(cy)"/><wp:docPr id="\(n)" name="Picture \(n)"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="\(n)" name="image\(n).png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdImg\(n)"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="\(cx)" cy="\(cy)"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>\(br)</w:p>
             """
         }
 

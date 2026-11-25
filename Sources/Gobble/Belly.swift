@@ -38,6 +38,9 @@ struct BellyView: View {
                     .padding(.vertical, 4)
                 }
                 ChipPicker(options: PageStyle.allCases.map { ($0, $0.label) }, selection: $prefs.pageStyle)
+                if prefs.pageStyle != .screen {
+                    ChipPicker(options: PDFLayout.allCases.map { ($0, $0.label) }, selection: $prefs.layout)
+                }
                 HStack(spacing: 8) {
                     Button("spit out PDF") { spit(.pdf) }.buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: 21))
                     Menu {
@@ -87,7 +90,7 @@ struct BellyView: View {
             var err: Error?
             do {
                 switch f {
-                case .pdf: try Exporter.writePDF(Exporter.pages(from: files), to: dest)
+                case .pdf: try Exporter.writeCombined(Exporter.sources(from: files), to: dest)
                 case .png: if let img = Exporter.tallImage(from: files) { try Exporter.writePNG(img, to: dest) }
                 case .docx: try Exporter.writeDOCX(Exporter.images(from: files), to: dest)
                 }

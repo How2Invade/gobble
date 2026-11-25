@@ -25,6 +25,8 @@ struct SettingsView: View {
                     section("pages") {
                         Text("how PDFs and docs get cut up").font(Fonts.hand(12)).foregroundStyle(Ink.graphite)
                         ChipPicker(options: PageStyle.allCases.map { ($0, $0.label) }, selection: $p.pageStyle)
+                        Text("when combining shots").font(Fonts.hand(12)).foregroundStyle(Ink.graphite)
+                        ChipPicker(options: PDFLayout.allCases.map { ($0, $0.label) }, selection: $p.layout)
                         HStack {
                             Text("margin").font(Fonts.hand(13))
                             Slider(value: $p.pageMargin, in: 0...60, step: 4).frame(width: 160).tint(Ink.pencil)

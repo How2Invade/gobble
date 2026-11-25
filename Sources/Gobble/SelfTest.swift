@@ -64,6 +64,30 @@ enum SelfTest {
             // a pile of mixed files through the belly path
             let mixed = Exporter.pages(from: [png, pdf])
             log("✓ mixed files -> \(mixed.count) pages")
+
+            // combining a few screenshots of different sizes, the belly way
+            let shots = [(1600, 1000), (1280, 520), (700, 420), (1600, 3800), (900, 600)].enumerated().map { i, wh in
+                frame(page: fakePage(width: wh.0, height: max(wh.1, 900), gaps: i % 2 == 0), offset: 0, view: wh.1, header: 50, footer: 0)
+            }
+            var shotURLs: [URL] = []
+            for (i, img) in shots.enumerated() {
+                let u = out.appendingPathComponent("combine-src-\(i).png")
+                try Exporter.writePNG(img, to: u)
+                shotURLs.append(u)
+            }
+            for layout in PDFLayout.allCases {
+                let u = out.appendingPathComponent("combined-\(layout.rawValue).pdf")
+                try Exporter.writeCombined(Exporter.sources(from: shotURLs), to: u, style: .a4, margin: 24, layout: layout)
+                guard let doc = CGPDFDocument(u as CFURL) else { log("✗ combine \(layout)"); continue }
+                let size = doc.page(at: 1)?.getBoxRect(.mediaBox).size ?? .zero
+                let a4 = abs(size.width - 595.28) < 1 && abs(size.height - 841.89) < 1
+                log("\(a4 ? "✓" : "✗") combine \(layout.rawValue): \(doc.numberOfPages) pages, page \(Int(size.width))x\(Int(size.height))")
+                for i in 1...min(doc.numberOfPages, 4) {
+                    if let pg = doc.page(at: i), let img = Exporter.render(pg, scale: 1) {
+                        try Exporter.writePNG(img, to: out.appendingPathComponent("combined-\(layout.rawValue)-p\(i).png"))
+                    }
+                }
+            }
         } catch { log("✗ export: \(error)") }
 
         // 4. screens
