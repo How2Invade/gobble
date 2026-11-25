@@ -708,7 +708,9 @@ final class FlyOverlay {
             let sy = from.minY + CGFloat.random(in: 0.2...0.8) * from.height
             return FlyItem(id: i, icon: Thumbs.icon(u), start: local(CGPoint(x: sx, y: sy)), end: local(to), delay: Double(i) * 0.07)
         }
-        let total = 0.62 + Double(shown.count) * 0.07
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if still { state.items = [] } // reduce motion: skip the flying, just eat
+        let total = still ? 0.05 : 0.62 + Double(shown.count) * 0.07
         DispatchQueue.main.asyncAfter(deadline: .now() + total) {
             self.state.items = []
             self.panel?.orderOut(nil)

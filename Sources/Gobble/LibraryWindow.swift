@@ -15,6 +15,10 @@ final class LibraryWindow: NSWindow, QLPreviewPanelDataSource, QLPreviewPanelDel
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
             MainActor.assumeIsolated { self?.key(e) ?? e }
         }
+        // coming back to the window picks up anything changed in Finder meanwhile
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: self, queue: .main) { _ in
+            MainActor.assumeIsolated { Library.shared.sync() }
+        }
     }
 
     deinit { if let m = monitor { NSEvent.removeMonitor(m) } }

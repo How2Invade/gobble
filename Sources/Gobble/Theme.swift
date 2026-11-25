@@ -168,6 +168,7 @@ struct SketchButtonStyle: ButtonStyle {
             .font(Fonts.hand(size))
             .foregroundStyle(Ink.pencil)
             .padding(.horizontal, 14).padding(.vertical, 5)
+            .frame(minHeight: 32)
             .sketched(radius: 9, fill: configuration.isPressed ? Ink.highlighter.opacity(0.7) : fill, seed: seed)
             .scaleEffect(configuration.isPressed ? 0.95 : 1)
             .rotationEffect(.degrees(configuration.isPressed ? -1.2 : 0))
@@ -205,10 +206,13 @@ struct SketchToggle: View {
                     .sketched(radius: 5, fill: isOn ? Ink.highlighter : Ink.wash, width: 1.4, seed: isOn ? 3 : 9)
                     .padding(2)
             }
-            .frame(width: 66, height: 26)
+            .frame(width: 72, height: 30)
             .sketched(radius: 7, fill: Ink.paper, width: 1.5, seed: 12)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityValue(isOn ? "on" : "off")
+        .accessibilityAddTraits(.isToggle)
     }
 }
 
@@ -222,13 +226,16 @@ struct ChipPicker<T: Hashable>: View {
                 let on = opt.0 == selection
                 Button { withAnimation(.spring(response: 0.3)) { selection = opt.0 } } label: {
                     Text(opt.1)
-                        .font(Fonts.hand(13))
+                        .font(Fonts.hand(14))
                         .foregroundStyle(Ink.pencil)
-                        .padding(.horizontal, 11).padding(.vertical, 3)
+                        .padding(.horizontal, 12).padding(.vertical, 4)
+                        .frame(minHeight: 32)
                         .sketched(radius: 10, fill: on ? Ink.highlighter.opacity(0.85) : Color.white.opacity(0.35), width: on ? 1.8 : 1.3, seed: i * 13 + 2)
                         .rotationEffect(.degrees(on ? -1.5 : 0))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
     }

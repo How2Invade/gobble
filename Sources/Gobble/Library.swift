@@ -63,13 +63,15 @@ final class Library: ObservableObject {
         let known = Set(items.map(\.file) + items.compactMap(\.source))
         let before = items.count
         items.removeAll { !fm.fileExists(atPath: url($0).path) }
+        var changed = items.count != before
         for f in files where !known.contains(f.lastPathComponent) {
             let ext = f.pathExtension.lowercased()
             guard ["png", "jpg", "jpeg", "heic", "pdf", "tiff", "webp", "docx"].contains(ext) else { continue }
             let date = (try? f.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
             items.append(Shot(file: f.lastPathComponent, kind: .other, created: date, title: f.deletingPathExtension().lastPathComponent))
+            changed = true
         }
-        if items.count != before || !files.isEmpty { save() }
+        if changed { save() }
         runOCR()
     }
 

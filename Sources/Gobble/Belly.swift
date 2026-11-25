@@ -14,7 +14,12 @@ struct BellyView: View {
             HStack {
                 Text("my belly").font(Fonts.script(20)).foregroundStyle(Ink.pencil)
                 Spacer()
-                Button { close() } label: { Text("×").font(Fonts.hand(18)) }.buttonStyle(.plain).foregroundStyle(Ink.graphite)
+                Button { close() } label: {
+                    Text("×").font(Fonts.hand(22)).frame(width: 34, height: 34).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(Ink.graphite)
+                .accessibilityLabel("close belly")
+                .help("close")
             }
             if model.belly.isEmpty {
                 Spacer()
@@ -74,8 +79,12 @@ struct BellyView: View {
                 .rotationEffect(.degrees(i % 2 == 0 ? -2 : 1.5))
             Text(u.deletingPathExtension().lastPathComponent).font(Fonts.hand(12)).lineLimit(1).truncationMode(.middle)
             Spacer()
-            Button { withAnimation { model.belly.removeAll { $0 == u } } } label: { Text("×").font(Fonts.hand(15)) }
+            Button { withAnimation { model.belly.removeAll { $0 == u } } } label: {
+                Text("×").font(Fonts.hand(20)).frame(width: 34, height: 34).contentShape(Rectangle())
+            }
                 .buttonStyle(.plain).foregroundStyle(Ink.redPencil)
+                .accessibilityLabel("take \(u.deletingPathExtension().lastPathComponent) out")
+                .help("take it out")
         }
         .padding(6)
         .sketched(radius: 8, fill: dragging == u ? Ink.highlighter.opacity(0.4) : Color.white.opacity(0.4), width: 1.2, seed: i * 7 + 1)

@@ -76,7 +76,9 @@ struct SettingsView: View {
     }
 
     private func row(_ t: String, _ b: Binding<Bool>) -> some View {
-        HStack { Text(t).font(Fonts.hand(13)); Spacer(); SketchToggle(isOn: b) }
+        HStack { Text(t).font(Fonts.hand(14)); Spacer(); SketchToggle(isOn: b).accessibilityLabel(t) }
+            .contentShape(Rectangle())
+            .onTapGesture { withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { b.wrappedValue.toggle() } }
     }
 
     private func pickFolder() {
@@ -185,7 +187,7 @@ struct ResultCardView: View {
             }
             HStack(spacing: 6) {
                 Button("feed me") { feed() }.buttonStyle(SketchButtonStyle(seed: 31, size: 12))
-                Button("×") { close() }.buttonStyle(SketchButtonStyle(seed: 32, size: 12))
+                Button("close") { close() }.buttonStyle(SketchButtonStyle(seed: 32, size: 12))
             }
         }
         .padding(14)
