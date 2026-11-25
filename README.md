@@ -14,9 +14,30 @@ Double tap <kbd>⌥ option</kbd> anywhere and he pops up. Tap him and you get a 
 - **long shot**: pick the part that scrolls. He scrolls it for you and stitches everything into one tall picture. Sticky headers and footers don't get repeated.
 - **page shot**: same thing, but you get a proper PDF with page 1, page 2, page 3. Pages get cut in the gaps between lines, so text doesn't get sliced in half.
 - **my belly**: drag pictures or PDFs onto his face and he eats them. Or select files in Finder and call him. He'll ask if he can eat them. Reorder, then spit it all out as one PDF, PNG or Word doc.
-- **sketchbook**: everything you've taken, as polaroids. Search finds words *inside* your screenshots. Filter, star, rename, combine, export.
+- **sketchbook**: everything you've taken, in a clean grid or list, grouped by day. Search finds words *inside* your screenshots. Filter, star, rename, combine, export.
 
-He's not in your dock. He tucks himself away when you're done.
+Click his face for the dial (or press 1 to 6), double click it to jump to the sketchbook, right click for a menu. Poke him a few times and see what happens.
+
+He's not in your dock. He shows up there only while the sketchbook is open, and tucks himself away when you're done.
+
+## Sketchbook keys
+
+| key | does |
+| --- | --- |
+| <kbd>space</kbd> | Quick Look, same as Finder |
+| arrows | move around (hold <kbd>shift</kbd> to pick more) |
+| <kbd>return</kbd> | rename |
+| <kbd>⌘O</kbd> / <kbd>⌘↓</kbd> | open |
+| <kbd>⌘C</kbd> | copy |
+| <kbd>delete</kbd> | move to Trash |
+| <kbd>⌘A</kbd> | pick everything |
+| <kbd>⌘F</kbd> | search |
+
+Drag shots straight out to the Trash, Finder, Mail, Slack or onto his face. Drop pictures into the window to add them.
+
+## Combining into one PDF
+
+**flowing** (default) stacks your shots down the page like a document and only starts a new page when it's full. Tall shots carry on to the next page, cut between lines. **one per page** gives every shot its own centered page.
 
 ## Install
 
