@@ -207,17 +207,21 @@ struct SketchToggle: View {
 struct ChipPicker<T: Hashable>: View {
     let options: [(T, String)]
     @Binding var selection: T
+    @Namespace private var ns
     var body: some View {
         HStack(spacing: 8) {
             ForEach(Array(options.enumerated()), id: \.offset) { i, opt in
                 let on = opt.0 == selection
-                Button { withAnimation(.spring(response: 0.3)) { selection = opt.0 } } label: {
+                Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { selection = opt.0 } } label: {
                     Text(opt.1)
                         .font(Fonts.hand(14))
                         .foregroundStyle(Ink.pencil)
                         .padding(.horizontal, 12).padding(.vertical, 4)
                         .frame(minHeight: 32)
-                        .sketched(radius: 10, fill: on ? Ink.highlighter.opacity(0.85) : Color.white.opacity(0.35), width: on ? 1.8 : 1.3, seed: i * 13 + 2)
+                        .background {
+                            if on { SketchRect(radius: 10, roughness: 0.8, seed: 9).fill(Ink.highlighter.opacity(0.85)).matchedGeometryEffect(id: "on", in: ns) }
+                        }
+                        .sketched(radius: 10, fill: on ? .clear : Color.white.opacity(0.35), width: on ? 1.8 : 1.3, seed: i * 13 + 2)
                         .rotationEffect(.degrees(on ? -1.5 : 0))
                         .contentShape(Rectangle())
                 }

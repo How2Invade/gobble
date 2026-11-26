@@ -343,6 +343,7 @@ struct LibraryView: View {
                         HStack(spacing: 8) {
                             Text(sec.title).font(Fonts.hand(16)).foregroundStyle(Ink.pencil)
                             Text("\(sec.items.count)").font(Fonts.hand(12)).foregroundStyle(Ink.graphite)
+                                .contentTransition(.numericText())
                         }
                         .accessibilityAddTraits(.isHeader)
                         if st.mode == .grid { grid(sec.items) } else { list(sec.items) }
@@ -362,8 +363,8 @@ struct LibraryView: View {
 
     private func grid(_ items: [Shot]) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 280), spacing: 18)], alignment: .leading, spacing: 18) {
-            ForEach(items) { s in
-                DocCard(shot: s, url: lib.url(s), picked: st.selected.contains(s.id), query: st.query)
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, s in
+                DocCard(shot: s, url: lib.url(s), picked: st.selected.contains(s.id), query: st.query, order: i)
                     .transition(.scale(scale: 0.94).combined(with: .opacity))
                     .contextMenu { ShotMenu(st: st, shot: s) }
             }
@@ -414,24 +415,40 @@ struct LibraryView: View {
 /// Your face and "hey Meet". Hover the face and it says hi.
 struct Greeting: View {
     let subtitle: String
+    var alwaysTalk = false // for the test render
     @State private var hover = false
+    @State private var blink = false
+    @State private var breathe = false
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         HStack(alignment: .center, spacing: 16) {
-            Image(nsImage: Art.mascot(hover ? "happy" : "idle") ?? NSImage())
+            Image(nsImage: Art.mascot(hover ? "happy" : blink ? "blink" : "idle") ?? NSImage())
                 .resizable().aspectRatio(contentMode: .fit).frame(width: 62)
+                .scaleEffect(breathe ? 1.025 : 1, anchor: .bottom)
                 .rotationEffect(.degrees(hover && !still ? -8 : 0), anchor: .bottom)
                 .scaleEffect(hover && !still ? 1.08 : 1)
                 .onHover { h in withAnimation(.spring(response: 0.35, dampingFraction: 0.55)) { hover = h } }
-                .overlay(alignment: .topTrailing) {
-                    if hover {
+                // the bubble sits up and to the right, its tail touching the top of the head
+                .overlay(alignment: .topLeading) {
+                    if hover || alwaysTalk {
                         ComicBubble(text: "hey \(Persona.firstName)!")
                             .fixedSize()
-                            .alignmentGuide(.trailing) { $0[.leading] - 18 }
-                            .alignmentGuide(.top) { $0[.bottom] + 2 }
-                            .transition(.scale(scale: 0.3, anchor: .bottomLeading).combined(with: .opacity))
+                            .offset(x: 34, y: -40)
+                            .transition(.asymmetric(insertion: .scale(scale: 0.2, anchor: UnitPoint(x: 0.6, y: 0.6)).combined(with: .opacity),
+                                                    removal: .opacity))
                             .allowsHitTesting(false)
+                    }
+                }
+                .task {
+                    guard !still else { return }
+                    withAnimation(.easeInOut(duration: 2.2).repeatForever()) { breathe = true }
+                    // blink every few seconds
+                    while !Task.isCancelled {
+                        try? await Task.sleep(nanoseconds: UInt64.random(in: 2_500_000_000...5_000_000_000))
+                        blink = true
+                        try? await Task.sleep(nanoseconds: 140_000_000)
+                        blink = false
                     }
                 }
                 .zIndex(1)
@@ -439,6 +456,8 @@ struct Greeting: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("hey \(Persona.firstName)").font(Fonts.script(30)).foregroundStyle(Ink.pencil)
                 Text(subtitle).font(Fonts.hand(14)).foregroundStyle(Ink.graphite)
+                    .contentTransition(.numericText())
+                    .animation(.spring(response: 0.4), value: subtitle)
             }
         }
     }
@@ -491,6 +510,8 @@ struct SearchBox: View {
                 ctx.stroke(p, with: .color(Ink.graphite), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
             }
             .frame(width: 18, height: 18)
+            .rotationEffect(.degrees(focused ? -14 : 0))
+            .scaleEffect(focused ? 1.12 : 1)
             .accessibilityHidden(true)
             TextField("search, even words inside shots  ⌘F", text: $text)
                 .textFieldStyle(.plain)
@@ -507,13 +528,15 @@ struct SearchBox: View {
             }
         }
         .padding(.horizontal, 12).frame(height: 40)
-        .sketched(radius: 11, fill: Color.white.opacity(0.6), seed: 77)
+        .sketched(radius: 11, fill: Color.white.opacity(focused ? 0.9 : 0.6), width: focused ? 2.3 : 1.8, seed: 77)
+        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: focused)
     }
 }
 
 /// grid / list switch, drawn like the one in the doodle kit
 struct ModeToggle: View {
     @Binding var mode: LibMode
+    @Namespace private var ns
     var body: some View {
         HStack(spacing: 0) {
             seg(.grid) { ctx, s in
@@ -535,7 +558,9 @@ struct ModeToggle: View {
         Button { withAnimation(.spring(response: 0.3)) { mode = m } } label: {
             Canvas { ctx, size in draw(&ctx, size) }
                 .frame(width: 34, height: 32)
-                .background(mode == m ? Ink.highlighter.opacity(0.85) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                .background {
+                    if mode == m { RoundedRectangle(cornerRadius: 7).fill(Ink.highlighter.opacity(0.85)).matchedGeometryEffect(id: "on", in: ns) }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -594,7 +619,10 @@ struct DocCard: View {
     let url: URL
     let picked: Bool
     let query: String
+    var order = 0
     @State private var hover = false
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -639,6 +667,9 @@ struct DocCard: View {
         .offset(y: hover ? -2 : 0)
         .animation(.spring(response: 0.25, dampingFraction: 0.8), value: hover)
         .animation(.spring(response: 0.25, dampingFraction: 0.55), value: picked)
+        .opacity(shown || still ? 1 : 0)
+        .offset(y: shown || still ? 0 : 12)
+        .onAppear { withAnimation(.easeOut(duration: 0.35).delay(Double(min(order, 10)) * 0.035)) { shown = true } }
         .overlay(DragOut(shot: shot, hover: $hover))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
