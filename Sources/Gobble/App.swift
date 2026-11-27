@@ -169,7 +169,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         mascot.hide()
         ResultCard.dismiss()
         let hint = pages ? "pick the part that scrolls · I'll turn it into pages" : "pick the part that scrolls · I'll stitch it into one long shot"
-        guard let rect = await AreaSelector.pick(hint: hint) else { return }
+        guard let rect = await AreaSelector.pick(hint: hint, smart: true) else { return }
 
         let s = ScrollSession(rect: rect)
         session = s
@@ -178,7 +178,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         showHUD(hm, near: rect, stop: { s.stop() }, cancel: { s.cancel() })
         outline = FrameOutline(around: rect)
         outline?.orderFrontRegardless()
-        s.onProgress = { f, h in hm.frames = f; hm.height = h }
+        s.onProgress = { f, h in hm.frames = f; hm.height = h; hm.hint = nil }
+        s.onFrame = { img in withAnimation(.easeOut(duration: 0.2)) { hm.preview = NSImage(cgImage: img, size: .zero) } }
+        s.onManual = { withAnimation { hm.manual = true } }
+        s.onHint = { hm.hint = $0 }
 
         do {
             guard let result = try await s.run() else { return }

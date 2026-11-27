@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import ScreenCaptureKit
 
 enum Geo {
@@ -67,7 +68,7 @@ final class ScreenCapturer {
 
 /// On-screen windows, front to back, for click-to-pick-a-window.
 enum WindowList {
-    struct Win { let frame: CGRect } // AppKit coords
+    struct Win { let frame: CGRect; let pid: pid_t } // AppKit coords
 
     static func visible() -> [Win] {
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
@@ -79,8 +80,37 @@ enum WindowList {
                   let x = b["X"], let y = b["Y"], let width = b["Width"], let height = b["Height"],
                   width > 60, height > 60
             else { return nil }
-            return Win(frame: Geo.toCocoa(CGRect(x: x, y: y, width: width, height: height)))
+            return Win(frame: Geo.toCocoa(CGRect(x: x, y: y, width: width, height: height)), pid: w[kCGWindowOwnerPID as String] as? pid_t ?? 0)
         }
+    }
+}
+
+/// The scrollable part of a window (a web page without the browser toolbar, a list without its sidebar).
+/// Asks Accessibility; nil if the app doesn't say.
+enum ScrollArea {
+    static func at(_ p: CGPoint, pid: pid_t) -> CGRect? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.15)
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(app, Float(p.x), Float(Geo.primaryHeight - p.y), &hit) == .success, var el = hit else { return nil }
+        for _ in 0..<15 {
+            if string(el, kAXRoleAttribute) == kAXScrollAreaRole, let r = frame(el), r.width > 120, r.height > 120 { return Geo.toCocoa(r) }
+            guard let up = value(el, kAXParentAttribute), CFGetTypeID(up) == AXUIElementGetTypeID() else { return nil }
+            el = up as! AXUIElement
+        }
+        return nil
+    }
+
+    private static func value(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
+        var v: CFTypeRef?
+        return AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success ? v : nil
+    }
+    private static func string(_ el: AXUIElement, _ name: String) -> String? { value(el, name) as? String }
+    private static func frame(_ el: AXUIElement) -> CGRect? {
+        guard let pv = value(el, kAXPositionAttribute), let sv = value(el, kAXSizeAttribute) else { return nil }
+        var pt = CGPoint.zero, size = CGSize.zero
+        guard AXValueGetValue(pv as! AXValue, .cgPoint, &pt), AXValueGetValue(sv as! AXValue, .cgSize, &size) else { return nil }
+        return CGRect(origin: pt, size: size)
     }
 }
 
@@ -243,6 +273,9 @@ final class ScrollSession {
 
     let rect: CGRect
     var onProgress: ((Int, Int) -> Void)? // frames, total pixel height
+    var onFrame: ((CGImage) -> Void)?     // latest frame, for the live preview
+    var onManual: (() -> Void)?           // switched to following the user's own scrolling
+    var onHint: ((String) -> Void)?
     private(set) var cancelled = false
     private var finishEarly = false
 
@@ -271,7 +304,9 @@ final class ScrollSession {
         var step = Int32(rect.height * 0.55) // in points
         var stuck = 0
         var ratio: CGFloat = 1         // how many pixels this app really moves per pixel we ask for
+        var moved = false
         onProgress?(stitcher.frames, stitcher.totalHeight)
+        onFrame?(first)
 
         while !finishEarly && stitcher.frames < 400 && stitcher.totalHeight < 120_000 {
             postScroll(step * direction, at: target)
@@ -280,10 +315,12 @@ final class ScrollSession {
 
             let asked = CGFloat(step) * scale
             switch stitcher.add(img, expected: Int(asked * ratio)) {
-            case .added(let moved):
+            case .added(let shift):
                 stuck = 0
-                ratio = ratio * 0.5 + CGFloat(moved) / asked * 0.5
+                moved = true
+                ratio = ratio * 0.5 + CGFloat(shift) / asked * 0.5
                 onProgress?(stitcher.frames, stitcher.totalHeight)
+                onFrame?(img)
             case .noMove:
                 stuck += 1
             case .reversed:
@@ -296,6 +333,27 @@ final class ScrollSession {
                 if step <= 40 { stuck += 1 }
             }
             if stuck >= 2 { break }
+        }
+
+        // nothing moved: this app ignores fake scrolling, so follow the user's own scrolling instead
+        if !moved && !finishEarly && !cancelled {
+            onManual?()
+            var misses = 0
+            while !finishEarly && stitcher.frames < 400 && stitcher.totalHeight < 120_000 {
+                try await Task.sleep(nanoseconds: 150_000_000)
+                let img = try await capturer.capture(rect)
+                if cancelled { return nil }
+                switch stitcher.add(img, expected: nil) {
+                case .added:
+                    misses = 0
+                    onProgress?(stitcher.frames, stitcher.totalHeight)
+                    onFrame?(img)
+                case .noMatch:
+                    misses += 1
+                    if misses == 3 { onHint?("too fast! scroll back a little") }
+                default: break
+                }
+            }
         }
 
         if cancelled { return nil }

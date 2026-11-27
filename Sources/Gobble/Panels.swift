@@ -243,6 +243,9 @@ final class CaptureHUDModel: ObservableObject {
     @Published var frames = 1
     @Published var height = 0
     @Published var pages = false
+    @Published var manual = false
+    @Published var hint: String?
+    @Published var preview: NSImage?
 }
 
 struct CaptureHUDView: View {
@@ -254,10 +257,26 @@ struct CaptureHUDView: View {
             if let f = Art.mascot(model.frames % 2 == 0 ? "munch" : "chomp") {
                 Image(nsImage: f).resizable().aspectRatio(contentMode: .fit).frame(width: 44)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.pages ? "flipping pages…" : "scrolling…").font(Fonts.hand(14))
-                Text("\(model.frames) bites · \(model.height) px · esc to finish").font(Fonts.hand(11)).foregroundStyle(Ink.graphite)
+            // live look at what's being captured (space kept from the start so the panel doesn't resize)
+            ZStack {
+                if let p = model.preview {
+                    Image(nsImage: p).resizable().aspectRatio(contentMode: .fill)
+                        .frame(width: 64, height: 44, alignment: .top).clipped()
+                        .id(model.frames)
+                        .transition(.opacity)
+                }
             }
+            .frame(width: 64, height: 44)
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Ink.pencil.opacity(0.3), lineWidth: 1))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.manual ? "scroll it yourself, I'll follow" : model.pages ? "flipping pages…" : "scrolling…").font(Fonts.hand(14))
+                Text(model.hint ?? "\(model.frames) bites · \(model.height) px · esc to finish")
+                    .font(Fonts.hand(11)).foregroundStyle(model.hint == nil ? Ink.graphite : Ink.redPencil)
+            }
+            .frame(width: 200, alignment: .leading)
+            .lineLimit(1)
             Button("done") { stop() }.buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: 2, size: 13))
             Button("nah") { cancel() }.buttonStyle(SketchButtonStyle(seed: 7, size: 13))
         }

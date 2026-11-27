@@ -14,23 +14,25 @@ final class AreaSelector {
         return true
     }
 
-    static func pick(hint: String) async -> CGRect? {
+    /// smart: hovering a window picks just its scrolling part
+    static func pick(hint: String, smart: Bool = false) async -> CGRect? {
         current?.finish(nil)
         let s = AreaSelector()
         current = s
         return await withCheckedContinuation { c in
             s.continuation = c
-            s.show(hint: hint)
+            s.show(hint: hint, smart: smart)
         }
     }
 
-    private func show(hint: String) {
+    private func show(hint: String, smart: Bool) {
         let wins = WindowList.visible()
         for screen in NSScreen.screens {
             let w = OverlayWindow(screen: screen)
             let v = OverlayView(frame: CGRect(origin: .zero, size: screen.frame.size))
             v.screenOrigin = screen.frame.origin
             v.windows = wins
+            v.smart = smart
             v.hint = screen == NSScreen.main ? hint : nil
             v.onDone = { [weak self] r in self?.finish(r) }
             v.siblings = { [weak self] in self?.windows.compactMap { $0.contentView as? OverlayView } ?? [] }
@@ -78,6 +80,8 @@ final class OverlayWindow: NSWindow {
 final class OverlayView: NSView {
     var screenOrigin: CGPoint = .zero
     var windows: [WindowList.Win] = []
+    var smart = false
+    private var lastProbe: CGPoint?
     var hint: String?
     var onDone: ((CGRect?) -> Void)?
     var siblings: (() -> [OverlayView])?
@@ -104,8 +108,20 @@ final class OverlayView: NSView {
     }
 
     func mouseMovedTo(_ global: CGPoint) {
-        hover = windows.first { $0.frame.contains(global) }?.frame
-        siblings?().forEach { $0.hover = hover; $0.needsDisplay = true }
+        guard let win = windows.first(where: { $0.frame.contains(global) }) else {
+            hover = nil
+            siblings?().forEach { $0.hover = nil; $0.needsDisplay = true }
+            return
+        }
+        var r = win.frame
+        if smart {
+            // asking Accessibility is slowish, so only when the mouse really moved
+            if let p = lastProbe, hypot(p.x - global.x, p.y - global.y) < 20, let h = hover, win.frame.contains(h) { return }
+            lastProbe = global
+            if let area = ScrollArea.at(global, pid: win.pid) { r = area.intersection(win.frame) }
+        }
+        hover = r
+        siblings?().forEach { $0.hover = r; $0.needsDisplay = true }
     }
 
     override func mouseMoved(with e: NSEvent) { mouseMovedTo(NSEvent.mouseLocation); NSCursor.crosshair.set() }
@@ -151,7 +167,7 @@ final class OverlayView: NSView {
                 let label = "\(Int(s.width * scale)) × \(Int(s.height * scale))"
                 Doodle.tag(label, at: CGPoint(x: f.minX, y: f.minY - 30), in: bounds)
             } else if dragStart == nil {
-                Doodle.tag("click to take this window", at: CGPoint(x: f.minX + 6, y: f.maxY - 34), in: bounds)
+                Doodle.tag(smart ? "click to capture this scrolling part" : "click to take this window", at: CGPoint(x: f.minX + 6, y: f.maxY - 34), in: bounds)
             }
         }
         if let hint {
