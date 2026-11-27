@@ -316,6 +316,13 @@ struct LibraryView: View {
 
             Button("open folder") { NSWorkspace.shared.open(lib.folder) }
                 .buttonStyle(SketchButtonStyle(seed: 90, size: 14))
+
+            Button { AppController.shared.showSettings() } label: {
+                DialIcon(action: .settings).frame(width: 30, height: 30)
+            }
+            .buttonStyle(SketchButtonStyle(seed: 91, size: 14))
+            .help("settings (⌘,)")
+            .accessibilityLabel("settings")
         }
     }
 
