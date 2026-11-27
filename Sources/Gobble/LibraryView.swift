@@ -234,6 +234,10 @@ struct LibraryView: View {
     @State private var newName = ""
     @State private var dropping = false
     @State private var bob = false
+    @State private var viewHeight: CGFloat = 0
+    @State private var frames: [UUID: CGRect] = [:]
+    @State private var box: CGRect?
+    @State private var before: Set<UUID> = []
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -352,11 +356,50 @@ struct LibraryView: View {
             }
             .padding(.bottom, st.selected.isEmpty ? 30 : 100)
             .padding(.horizontal, 8).padding(.top, 4)
+            .frame(maxWidth: .infinity, minHeight: viewHeight, alignment: .topLeading)
+            .contentShape(Rectangle()) // empty space can start a selection box
             .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: st.shown.map(\.id))
             .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: st.mode)
         }
-        .background(GeometryReader { g in Color.clear.onAppear { cols(g.size.width) }.onChange(of: g.size.width) { _, w in cols(w) } })
+        .coordinateSpace(name: "sketch")
+        .onPreferenceChange(CardFrames.self) { frames = $0 }
+        .simultaneousGesture(boxSelect)
+        .overlay(alignment: .topLeading) {
+            if let r = box {
+                Rectangle().fill(Ink.bluePencil.opacity(0.1))
+                    .overlay(Rectangle().stroke(Ink.bluePencil, style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
+                    .frame(width: r.width, height: r.height)
+                    .offset(x: r.minX, y: r.minY)
+                    .allowsHitTesting(false)
+            }
+        }
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { cols(g.size.width); viewHeight = g.size.height }
+                .onChange(of: g.size) { _, s in cols(s.width); viewHeight = s.height }
+        })
         .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in importFiles(providers); return true }
+    }
+
+    /// drag on empty space: everything the box touches gets picked. ⌘ or ⇧ adds to what's picked.
+    private var boxSelect: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("sketch"))
+            .onChanged { v in
+                let adding = NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift)
+                if box == nil { before = adding ? st.selected : [] }
+                let r = CGRect(x: min(v.startLocation.x, v.location.x), y: min(v.startLocation.y, v.location.y),
+                               width: abs(v.location.x - v.startLocation.x), height: abs(v.location.y - v.startLocation.y))
+                guard r.width > 3 || r.height > 3 else { return }
+                box = r
+                let hit = frames.filter { $0.value.intersects(r) }.map(\.key)
+                st.selected = before.union(hit)
+                if let last = hit.last { st.anchor = last }
+            }
+            .onEnded { _ in
+                let adding = NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift)
+                if box == nil && !adding { st.selected.removeAll() } // plain click on empty space
+                box = nil
+            }
     }
 
     private func cols(_ w: CGFloat) { st.columns = max(1, Int((w - 16 + 24) / (210 + 24))) }
@@ -365,6 +408,7 @@ struct LibraryView: View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 280), spacing: 24)], alignment: .leading, spacing: 24) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, s in
                 DocCard(shot: s, url: lib.url(s), picked: st.selected.contains(s.id), query: st.query, order: i)
+                    .reportFrame(s.id)
                     .transition(.scale(scale: 0.94).combined(with: .opacity))
                     .contextMenu { ShotMenu(st: st, shot: s) }
             }
@@ -375,6 +419,7 @@ struct LibraryView: View {
         VStack(spacing: 2) {
             ForEach(items) { s in
                 ShotRow(shot: s, url: lib.url(s), picked: st.selected.contains(s.id), query: st.query)
+                    .reportFrame(s.id)
                     .transition(.move(edge: .leading).combined(with: .opacity))
                     .contextMenu { ShotMenu(st: st, shot: s) }
             }
@@ -411,6 +456,18 @@ struct LibraryView: View {
 }
 
 // MARK: - pieces
+
+/// where each card is, so the selection box knows what it touches
+struct CardFrames: PreferenceKey {
+    static var defaultValue: [UUID: CGRect] = [:]
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
+extension View {
+    func reportFrame(_ id: UUID) -> some View {
+        background(GeometryReader { g in Color.clear.preference(key: CardFrames.self, value: [id: g.frame(in: .named("sketch"))]) })
+    }
+}
 
 /// Your face and "hey Meet". Hover the face and it says hi.
 struct Greeting: View {
