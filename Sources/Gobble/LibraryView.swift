@@ -790,6 +790,7 @@ struct ShotMenu: View {
         Button("rename…") { st.renaming = shot }.disabled(targets.count > 1)
         Button("copy") { st.copy(targets) }
         Button("copy text") { Clip.copyText(targets) { ok in st.flash(ok ? "copied the text" : "no text in there") } }
+        Button("pin to screen") { Pins.pin(targets) }
         Menu("save as…") { ForEach(ExportFormat.allCases) { f in Button(f == .docx ? "Word (.docx)" : f.label) { st.export(targets, f) } } }
         Button("feed to Gobble") { st.feed(targets) }
         Button("show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(targets.map { Library.shared.url($0) }) }
@@ -880,6 +881,7 @@ struct ActionBar: View {
             divider
             bar("copy") { st.copy(list) }
             CopyTextButton(shots: list)
+            bar("pin") { Pins.pin(list) }
             bar("feed Gobble") { st.feed(list) }
             bar("trash", fill: Ink.redPencil.opacity(0.25)) { st.trash(list) }
             divider
