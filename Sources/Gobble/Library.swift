@@ -252,6 +252,6 @@ final class Library: ObservableObject {
             try? VNImageRequestHandler(cgImage: img).perform([req])
             out += (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }
         }
-        return out.joined(separator: " ")
+        return out.joined(separator: "\n")
     }
 }

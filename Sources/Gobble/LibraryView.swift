@@ -789,11 +789,55 @@ struct ShotMenu: View {
         Button(shot.starred ? "unstar" : "star") { targets.forEach { Library.shared.toggleStar($0) } }
         Button("rename…") { st.renaming = shot }.disabled(targets.count > 1)
         Button("copy") { st.copy(targets) }
+        Button("copy text") { Clip.copyText(targets) { ok in st.flash(ok ? "copied the text" : "no text in there") } }
         Menu("save as…") { ForEach(ExportFormat.allCases) { f in Button(f == .docx ? "Word (.docx)" : f.label) { st.export(targets, f) } } }
         Button("feed to Gobble") { st.feed(targets) }
         Button("show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(targets.map { Library.shared.url($0) }) }
         Divider()
         Button("move to Trash") { st.trash(targets) }
+    }
+}
+
+/// Copies the words in shots: the text already read for search, or read now if it isn't yet.
+@MainActor
+enum Clip {
+    static func copyText(_ shots: [Shot], done: @escaping (Bool) -> Void) {
+        let lib = Library.shared
+        let jobs = shots.map { ($0.ocrDone ? $0.text : nil, lib.sourceURL($0) ?? lib.url($0)) }
+        Task.detached(priority: .userInitiated) {
+            let text = jobs.map { $0.0 ?? Library.recognize($0.1) }
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: "\n\n")
+            await MainActor.run {
+                if !text.isEmpty {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                }
+                done(!text.isEmpty)
+            }
+        }
+    }
+}
+
+struct CopyTextButton: View {
+    let shots: [Shot]
+    var size: CGFloat = 14
+    @State private var label: String?
+
+    var body: some View {
+        Button {
+            label = "reading…"
+            Clip.copyText(shots) { ok in
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { label = ok ? "✓ copied" : "no text" }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { withAnimation { label = nil } }
+            }
+        } label: {
+            Text(label ?? "copy text").contentTransition(.opacity)
+        }
+        .buttonStyle(SketchButtonStyle(seed: 47, size: size))
+        .disabled(label == "reading…")
+        .help("copy the words in this shot")
     }
 }
 
@@ -835,6 +879,7 @@ struct ActionBar: View {
             DownloadBar(st: st, list: list)
             divider
             bar("copy") { st.copy(list) }
+            CopyTextButton(shots: list)
             bar("feed Gobble") { st.feed(list) }
             bar("trash", fill: Ink.redPencil.opacity(0.25)) { st.trash(list) }
             divider

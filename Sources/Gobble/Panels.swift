@@ -303,6 +303,7 @@ struct ShotPreviewView: View {
                     Text(shot.meta).font(Fonts.hand(11)).foregroundStyle(Ink.graphite)
                 }
                 Spacer(minLength: 12)
+                CopyTextButton(shots: [shot])
                 Button("yeah, keep it") { keep() }.buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: 5, size: 14))
                 Button("nah, toss it") { toss() }.buttonStyle(SketchButtonStyle(fill: Ink.redPencil.opacity(0.25), seed: 6, size: 14))
             }
