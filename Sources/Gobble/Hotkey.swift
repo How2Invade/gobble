@@ -1,6 +1,9 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import os
+
+private let keyLog = Logger(subsystem: "me.meetmangaonkar.gobble", category: "keys")
 
 enum Permissions {
     static var screen: Bool { CGPreflightScreenCaptureAccess() }
@@ -102,11 +105,12 @@ enum Shortcuts {
 
     static func sync() { Prefs.shared.shortcuts ? start() : stop() }
 
+    // dispatcher target, not app target: the app target only fires while Gobble is in front
     static func start() {
         guard refs.isEmpty else { return }
         if handler == nil {
             var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            InstallEventHandler(GetEventDispatcherTarget(), { _, event, _ in
                 var id = EventHotKeyID()
                 GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
                 let i = Int(id.id)
@@ -117,7 +121,9 @@ enum Shortcuts {
         for (i, key) in [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3].enumerated() {
             var ref: EventHotKeyRef?
             let id = EventHotKeyID(signature: OSType(0x47424C45), id: UInt32(i)) // 'GBLE'
-            if RegisterEventHotKey(UInt32(key), UInt32(optionKey | shiftKey), id, GetApplicationEventTarget(), 0, &ref) == noErr, let ref { refs.append(ref) }
+            let err = RegisterEventHotKey(UInt32(key), UInt32(optionKey | shiftKey), id, GetEventDispatcherTarget(), 0, &ref)
+            if err != noErr { keyLog.error("couldn't grab ⌥⇧\(i + 1, privacy: .public): \(err, privacy: .public)") }
+            if err == noErr, let ref { refs.append(ref) }
         }
     }
 
