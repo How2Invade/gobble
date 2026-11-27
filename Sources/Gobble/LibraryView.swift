@@ -245,7 +245,7 @@ struct LibraryView: View {
                 toolbar
                 if st.shown.isEmpty { empty } else { content }
             }
-            .padding(.horizontal, 32).padding(.top, 30)
+            .padding(.horizontal, 44).padding(.top, 30)
 
             if !st.selected.isEmpty { ActionBar(st: st).padding(.bottom, 18).transition(.move(edge: .bottom).combined(with: .opacity)) }
 
@@ -351,7 +351,7 @@ struct LibraryView: View {
                 }
             }
             .padding(.bottom, st.selected.isEmpty ? 30 : 100)
-            .padding(.horizontal, 2)
+            .padding(.horizontal, 8).padding(.top, 4)
             .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: st.shown.map(\.id))
             .animation(still ? nil : .spring(response: 0.35, dampingFraction: 0.85), value: st.mode)
         }
@@ -359,10 +359,10 @@ struct LibraryView: View {
         .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in importFiles(providers); return true }
     }
 
-    private func cols(_ w: CGFloat) { st.columns = max(1, Int((w + 18) / (210 + 18))) }
+    private func cols(_ w: CGFloat) { st.columns = max(1, Int((w - 16 + 24) / (210 + 24))) }
 
     private func grid(_ items: [Shot]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 280), spacing: 18)], alignment: .leading, spacing: 18) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 280), spacing: 24)], alignment: .leading, spacing: 24) {
             ForEach(Array(items.enumerated()), id: \.element.id) { i, s in
                 DocCard(shot: s, url: lib.url(s), picked: st.selected.contains(s.id), query: st.query, order: i)
                     .transition(.scale(scale: 0.94).combined(with: .opacity))
@@ -626,14 +626,11 @@ struct DocCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .top) {
-                Color.white
-                ThumbView(url: url, fill: true)
-                    .frame(maxWidth: .infinity, maxHeight: 168, alignment: .top)
-                    .clipped()
-            }
-            .frame(height: 168)
-            .clipped()
+            // the picture lives in an overlay so it can never make the card wider than its slot
+            Color.white
+                .frame(height: 168)
+                .overlay(alignment: .top) { ThumbView(url: url, fill: true) }
+                .clipped()
             .overlay(alignment: .topTrailing) {
                 if shot.starred { Text("★").font(.system(size: 15)).foregroundStyle(Ink.redPencil).padding(8).accessibilityLabel("starred") }
             }
