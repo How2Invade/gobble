@@ -211,6 +211,8 @@ struct Bubble: View {
             .font(Fonts.hand(13))
             .foregroundStyle(Ink.pencil)
             .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 240)
             .padding(.horizontal, 12).padding(.vertical, 6)
             .sketched(radius: 14, fill: Ink.paper, width: 1.6, seed: text.count)
             .fixedSize()

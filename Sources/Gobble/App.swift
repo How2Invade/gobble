@@ -188,7 +188,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             guard let result = try await s.run() else { return }
             guard result.scrolled else {
                 mascot.show(at: CGPoint(x: rect.midX, y: rect.midY))
-                mascot.model.say("that didn't scroll for me. click inside it once, or drag a smaller box", for: 4)
+                mascot.model.say("this one won't scroll for me. try dragging a box over just the scrolling part", for: 5)
                 return
             }
             Sound.play("Glass")

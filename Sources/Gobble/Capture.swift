@@ -1,6 +1,9 @@
 import AppKit
 import ApplicationServices
 import ScreenCaptureKit
+import os
+
+private let scrollLog = Logger(subsystem: "me.meetmangaonkar.gobble", category: "scroll")
 
 enum Geo {
     /// height of the main display, both coordinate systems start from it
@@ -269,7 +272,7 @@ final class ScrollSession {
         let image: CGImage        // the whole thing, top to bottom
         let frameHeight: Int      // height of one screen, in pixels
         let scale: CGFloat
-        let scrolled: Bool        // false: the app never moved, it's just one screen
+        let scrolled: Bool        // false: it never moved and you didn't stop it
     }
 
     let rect: CGRect
@@ -284,12 +287,16 @@ final class ScrollSession {
     func cancel() { cancelled = true; finishEarly = true }
 
     private var watchers: [Any] = []
+    private var lastPost = Date.distantPast
 
     /// any scroll, click or key from the user stops it (keeping what we have). Our own scroll events are skipped.
     private func watchUser() {
         let stopper: (NSEvent) -> Void = { [weak self] e in
-            if e.cgEvent?.getIntegerValueField(.eventSourceUserData) == Self.tag { return }
-            Task { @MainActor in self?.stop() }
+            guard let self, e.cgEvent?.getIntegerValueField(.eventSourceUserData) != Self.tag else { return }
+            // our own scroll landing in the target app, in case the tag got lost on the way
+            if e.type == .scrollWheel, Date().timeIntervalSince(self.lastPost) < 0.3 { return }
+            scrollLog.notice("stopped by user (\(e.type.rawValue))")
+            Task { @MainActor in self.stop() }
         }
         if let m = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown], handler: stopper) {
             watchers.append(m)
@@ -337,7 +344,9 @@ final class ScrollSession {
             if cancelled { return nil }
 
             let asked = CGFloat(step) * scale
-            switch stitcher.add(img, expected: Int(asked * ratio)) {
+            let outcome = stitcher.add(img, expected: Int(asked * ratio))
+            scrollLog.notice("step \(step)pt -> \(String(describing: outcome), privacy: .public)")
+            switch outcome {
             case .added(let shift):
                 stuck = 0
                 ratio = ratio * 0.5 + CGFloat(shift) / asked * 0.5
@@ -358,7 +367,8 @@ final class ScrollSession {
 
         if cancelled { return nil }
         guard let full = stitcher.result() else { return nil }
-        return Result(image: full, frameHeight: first.height, scale: scale, scrolled: stitcher.frames > 1)
+        // stopped by you: keep whatever there is, even one screen
+        return Result(image: full, frameHeight: first.height, scale: scale, scrolled: stitcher.frames > 1 || finishEarly)
     }
 
     /// marks our own events, so the "stop when the user does something" watcher can skip them
@@ -369,6 +379,7 @@ final class ScrollSession {
         e.location = p
         e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1) // trackpad-style, which more apps accept
         e.setIntegerValueField(.eventSourceUserData, value: Self.tag)
+        lastPost = Date()
         e.post(tap: .cghidEventTap)
     }
 
