@@ -3,7 +3,8 @@ import ApplicationServices
 
 enum Permissions {
     static var screen: Bool { CGPreflightScreenCaptureAccess() }
-    static var accessibility: Bool { AXIsProcessTrusted() }
+    // scrolling for you needs both: reading the UI and posting scroll events
+    static var accessibility: Bool { AXIsProcessTrusted() && CGPreflightPostEventAccess() }
 
     static func askScreen() {
         if !CGRequestScreenCaptureAccess() {
@@ -12,7 +13,9 @@ enum Permissions {
     }
     static func askAccessibility() {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        if !AXIsProcessTrustedWithOptions(opts) {
+        let trusted = AXIsProcessTrustedWithOptions(opts)
+        if trusted && !CGPreflightPostEventAccess() { CGRequestPostEventAccess() }
+        if !trusted {
             open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
         }
     }

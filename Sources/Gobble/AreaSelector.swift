@@ -40,7 +40,6 @@ final class AreaSelector {
             w.orderFrontRegardless()
             windows.append(w)
         }
-        NSApp.activate(ignoringOtherApps: true)
         let mouse = NSEvent.mouseLocation
         let active = windows.first { $0.frame.contains(mouse) } ?? windows.first
         active?.makeKey()
@@ -60,9 +59,10 @@ final class AreaSelector {
     }
 }
 
-final class OverlayWindow: NSWindow {
+/// A panel that never activates Gobble: activating would jump to whichever desktop the sketchbook is on.
+final class OverlayWindow: NSPanel {
     init(screen: NSScreen) {
-        super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        super.init(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         setFrame(screen.frame, display: false)
         level = .screenSaver
         isOpaque = false
@@ -74,7 +74,6 @@ final class OverlayWindow: NSWindow {
         isReleasedWhenClosed = false
     }
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { true }
 }
 
 final class OverlayView: NSView {
