@@ -243,9 +243,23 @@ final class CaptureHUDModel: ObservableObject {
     @Published var frames = 1
     @Published var height = 0
     @Published var pages = false
-    @Published var manual = false
-    @Published var hint: String?
-    @Published var preview: NSImage?
+    @Published var ribbon: NSImage?
+    var frameHeight = 1
+    private var smalls: [CGImage] = []
+
+    var screens: String { String(format: "%.1f", Double(height) / Double(max(frameHeight, 1))) }
+
+    /// a narrow copy of every captured piece, stacked, so the ribbon stays cheap
+    func add(_ strip: CGImage) {
+        let w = 160, h = max(1, strip.height * w / max(strip.width, 1))
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
+        ctx.interpolationQuality = .medium
+        ctx.draw(strip, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let small = ctx.makeImage() else { return }
+        smalls.append(small)
+        if let all = Pixels.stack(smalls) { ribbon = NSImage(cgImage: all, size: .zero) }
+    }
 }
 
 struct CaptureHUDView: View {
@@ -257,25 +271,11 @@ struct CaptureHUDView: View {
             if let f = Art.mascot(model.frames % 2 == 0 ? "munch" : "chomp") {
                 Image(nsImage: f).resizable().aspectRatio(contentMode: .fit).frame(width: 44)
             }
-            // live look at what's being captured (space kept from the start so the panel doesn't resize)
-            ZStack {
-                if let p = model.preview {
-                    Image(nsImage: p).resizable().aspectRatio(contentMode: .fill)
-                        .frame(width: 64, height: 44, alignment: .top).clipped()
-                        .id(model.frames)
-                        .transition(.opacity)
-                }
-            }
-            .frame(width: 64, height: 44)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Ink.pencil.opacity(0.3), lineWidth: 1))
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.manual ? "scroll it yourself, I'll follow" : model.pages ? "flipping pages…" : "scrolling…").font(Fonts.hand(14))
-                Text(model.hint ?? "\(model.frames) bites · \(model.height) px · esc to finish")
-                    .font(Fonts.hand(11)).foregroundStyle(model.hint == nil ? Ink.graphite : Ink.redPencil)
+                Text(model.pages ? "flipping pages…" : "scrolling…").font(Fonts.hand(14))
+                Text("\(model.screens) screens · any key, click or scroll stops").font(Fonts.hand(11)).foregroundStyle(Ink.graphite)
             }
-            .frame(width: 200, alignment: .leading)
+            .frame(width: 230, alignment: .leading)
             .lineLimit(1)
             Button("done") { stop() }.buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: 2, size: 13))
             Button("nah") { cancel() }.buttonStyle(SketchButtonStyle(seed: 7, size: 13))
@@ -285,6 +285,36 @@ struct CaptureHUDView: View {
         .clipShape(SketchRect(radius: 14, seed: 4))
         .overlay(SketchRect(radius: 14, seed: 5).stroke(Ink.pencil, lineWidth: 1.8))
         .padding(8)
+    }
+}
+
+/// Everything captured so far, growing next to the area as it scrolls.
+struct RibbonView: View {
+    @ObservedObject var model: CaptureHUDModel
+    let maxHeight: CGFloat
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Text("captured so far").font(Fonts.hand(12)).foregroundStyle(Ink.pencil)
+            ZStack(alignment: .top) {
+                if let r = model.ribbon {
+                    Image(nsImage: r).resizable().interpolation(.medium).aspectRatio(contentMode: .fit)
+                }
+            }
+            .frame(width: 120)
+            .frame(maxHeight: maxHeight, alignment: .top)
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(Ink.pencil.opacity(0.3), lineWidth: 1))
+            .animation(.easeOut(duration: 0.25), value: model.frames)
+            Text("\(model.screens) screens").font(Fonts.hand(11)).foregroundStyle(Ink.graphite)
+                .contentTransition(.numericText())
+        }
+        .padding(10)
+        .background(PaperBackground())
+        .clipShape(SketchRect(radius: 12, seed: 14))
+        .overlay(SketchRect(radius: 12, seed: 15).stroke(Ink.pencil, lineWidth: 1.6))
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }
 

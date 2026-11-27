@@ -25,6 +25,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private var session: ScrollSession?
     private var hud: FloatingPanel?
+    private var ribbon: FloatingPanel?
     private var outline: FrameOutline?
     private var busy = false
 
@@ -165,7 +166,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             return
         }
         busy = true
-        defer { busy = false; session = nil; hud?.orderOut(nil); hud = nil; outline?.orderOut(nil); outline = nil }
+        defer { busy = false; session = nil; ([hud, ribbon, outline] as [NSPanel?]).forEach { $0?.orderOut(nil) }; hud = nil; ribbon = nil; outline = nil }
         mascot.hide()
         ResultCard.dismiss()
         let hint = pages ? "pick the part that scrolls · I'll turn it into pages" : "pick the part that scrolls · I'll stitch it into one long shot"
@@ -175,16 +176,21 @@ final class AppController: NSObject, NSApplicationDelegate {
         session = s
         let hm = CaptureHUDModel()
         hm.pages = pages
+        hm.frameHeight = Int(rect.height * ScreenCapturer.shared.scale(for: rect))
         showHUD(hm, near: rect, stop: { s.stop() }, cancel: { s.cancel() })
+        showRibbon(hm, near: rect)
         outline = FrameOutline(around: rect)
         outline?.orderFrontRegardless()
-        s.onProgress = { f, h in hm.frames = f; hm.height = h; hm.hint = nil }
-        s.onFrame = { img in withAnimation(.easeOut(duration: 0.2)) { hm.preview = NSImage(cgImage: img, size: .zero) } }
-        s.onManual = { withAnimation { hm.manual = true } }
-        s.onHint = { hm.hint = $0 }
+        s.onProgress = { f, h in hm.frames = f; hm.height = h }
+        s.onStrip = { hm.add($0) }
 
         do {
             guard let result = try await s.run() else { return }
+            guard result.scrolled else {
+                mascot.show(at: CGPoint(x: rect.midX, y: rect.midY))
+                mascot.model.say("that didn't scroll for me. click inside it once, or drag a smaller box", for: 4)
+                return
+            }
             Sound.play("Glass")
             let shot: Shot
             if pages {
@@ -197,6 +203,26 @@ final class AppController: NSObject, NSApplicationDelegate {
         } catch {
             alert("that scroll went sideways", error.localizedDescription)
         }
+    }
+
+    /// the "captured so far" ribbon goes beside the area, wherever there's room
+    private func showRibbon(_ m: CaptureHUDModel, near r: CGRect) {
+        let screen = Geo.screen(for: r)?.visibleFrame ?? r
+        let maxH = min(r.height, screen.height * 0.7) - 60
+        let size = CGSize(width: 150, height: maxH + 70)
+        let p = FloatingPanel(size: size)
+        p.level = .statusBar
+        p.ignoresMouseEvents = true
+        let host = NSHostingView(rootView: RibbonView(model: m, maxHeight: maxH))
+        host.frame.size = size
+        p.contentView = host
+        var x = r.maxX + 12
+        if x + size.width > screen.maxX { x = r.minX - size.width - 12 }
+        if x < screen.minX { x = r.maxX - size.width - 12 } // no room outside: sit inside the right edge (it's left out of the capture)
+        let y = min(max(r.maxY - size.height, screen.minY), screen.maxY - size.height)
+        p.setFrameOrigin(CGPoint(x: x, y: y))
+        p.orderFrontRegardless()
+        ribbon = p
     }
 
     private func showHUD(_ m: CaptureHUDModel, near r: CGRect, stop: @escaping () -> Void, cancel: @escaping () -> Void) {

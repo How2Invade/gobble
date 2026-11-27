@@ -269,13 +269,12 @@ final class ScrollSession {
         let image: CGImage        // the whole thing, top to bottom
         let frameHeight: Int      // height of one screen, in pixels
         let scale: CGFloat
+        let scrolled: Bool        // false: the app never moved, it's just one screen
     }
 
     let rect: CGRect
     var onProgress: ((Int, Int) -> Void)? // frames, total pixel height
-    var onFrame: ((CGImage) -> Void)?     // latest frame, for the live preview
-    var onManual: (() -> Void)?           // switched to following the user's own scrolling
-    var onHint: ((String) -> Void)?
+    var onStrip: ((CGImage) -> Void)?     // each newly captured piece, for the live ribbon
     private(set) var cancelled = false
     private var finishEarly = false
 
@@ -283,6 +282,26 @@ final class ScrollSession {
 
     func stop() { finishEarly = true }
     func cancel() { cancelled = true; finishEarly = true }
+
+    private var watchers: [Any] = []
+
+    /// any scroll, click or key from the user stops it (keeping what we have). Our own scroll events are skipped.
+    private func watchUser() {
+        let stopper: (NSEvent) -> Void = { [weak self] e in
+            if e.cgEvent?.getIntegerValueField(.eventSourceUserData) == Self.tag { return }
+            Task { @MainActor in self?.stop() }
+        }
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown], handler: stopper) {
+            watchers.append(m)
+        }
+        // keys reaching Gobble itself (clicks on Gobble are its own buttons, so those stay)
+        if let m = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { e in stopper(e); return nil }) { watchers.append(m) }
+    }
+
+    private func unwatchUser() {
+        watchers.forEach(NSEvent.removeMonitor)
+        watchers.removeAll()
+    }
 
     func run() async throws -> Result? {
         let capturer = ScreenCapturer.shared
@@ -297,16 +316,20 @@ final class ScrollSession {
         CGAssociateMouseAndMouseCursorPosition(1)
         defer { CGWarpMouseCursorPosition(oldMouse); CGAssociateMouseAndMouseCursorPosition(1) }
         try await Task.sleep(nanoseconds: 120_000_000)
+        hover(target)
+        try await Task.sleep(nanoseconds: 80_000_000)
+
+        watchUser()
+        defer { unwatchUser() }
 
         let first = try await settledFrame(capturer, first: true)
         let stitcher = Stitcher(first: first)
+        stitcher.onStrip = onStrip
         var direction: Int32 = 1        // flips if this app scrolls the other way
         var step = Int32(rect.height * 0.55) // in points
         var stuck = 0
         var ratio: CGFloat = 1         // how many pixels this app really moves per pixel we ask for
-        var moved = false
         onProgress?(stitcher.frames, stitcher.totalHeight)
-        onFrame?(first)
 
         while !finishEarly && stitcher.frames < 400 && stitcher.totalHeight < 120_000 {
             postScroll(step * direction, at: target)
@@ -317,10 +340,8 @@ final class ScrollSession {
             switch stitcher.add(img, expected: Int(asked * ratio)) {
             case .added(let shift):
                 stuck = 0
-                moved = true
                 ratio = ratio * 0.5 + CGFloat(shift) / asked * 0.5
                 onProgress?(stitcher.frames, stitcher.totalHeight)
-                onFrame?(img)
             case .noMove:
                 stuck += 1
             case .reversed:
@@ -335,35 +356,26 @@ final class ScrollSession {
             if stuck >= 2 { break }
         }
 
-        // nothing moved: this app ignores fake scrolling, so follow the user's own scrolling instead
-        if !moved && !finishEarly && !cancelled {
-            onManual?()
-            var misses = 0
-            while !finishEarly && stitcher.frames < 400 && stitcher.totalHeight < 120_000 {
-                try await Task.sleep(nanoseconds: 150_000_000)
-                let img = try await capturer.capture(rect)
-                if cancelled { return nil }
-                switch stitcher.add(img, expected: nil) {
-                case .added:
-                    misses = 0
-                    onProgress?(stitcher.frames, stitcher.totalHeight)
-                    onFrame?(img)
-                case .noMatch:
-                    misses += 1
-                    if misses == 3 { onHint?("too fast! scroll back a little") }
-                default: break
-                }
-            }
-        }
-
         if cancelled { return nil }
         guard let full = stitcher.result() else { return nil }
-        return Result(image: full, frameHeight: first.height, scale: scale)
+        return Result(image: full, frameHeight: first.height, scale: scale, scrolled: stitcher.frames > 1)
     }
+
+    /// marks our own events, so the "stop when the user does something" watcher can skip them
+    static let tag: Int64 = 0x6_0BB1E
 
     private func postScroll(_ points: Int32, at p: CGPoint) {
         guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -points, wheel2: 0, wheel3: 0) else { return }
         e.location = p
+        e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1) // trackpad-style, which more apps accept
+        e.setIntegerValueField(.eventSourceUserData, value: Self.tag)
+        e.post(tap: .cghidEventTap)
+    }
+
+    /// some apps only scroll what the mouse was last seen over
+    private func hover(_ p: CGPoint) {
+        guard let e = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left) else { return }
+        e.setIntegerValueField(.eventSourceUserData, value: Self.tag)
         e.post(tap: .cghidEventTap)
     }
 
@@ -394,7 +406,8 @@ final class ScrollSession {
 final class Stitcher {
     enum Step: Equatable { case added(Int), noMove, noMatch, reversed }
 
-    private var strips: [CGImage] = []
+    private var strips: [CGImage] = [] { didSet { if let s = strips.last, strips.count > oldValue.count { onStrip?(s) } } }
+    var onStrip: ((CGImage) -> Void)?
     private var prevImg: CGImage
     private var prev: Signature
     private var accEnd = 0            // where what we already have ends, in the latest frame's rows

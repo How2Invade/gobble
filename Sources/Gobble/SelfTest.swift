@@ -102,7 +102,7 @@ enum SelfTest {
         snap(BellyView(model: model, close: {}), "belly", out)
         snap(SettingsView(), "settings", out)
         snap(OnboardingView(done: {}), "onboarding", out)
-        let hm = CaptureHUDModel(); hm.frames = 7; hm.height = 5321; hm.pages = true
+        let hm = CaptureHUDModel(); hm.frames = 7; hm.height = 5321; hm.frameHeight = 1600; hm.pages = true
         snap(CaptureHUDView(model: hm, stop: {}, cancel: {}), "hud", out)
         let fake = Shot(file: "test.png", kind: .pages, created: Date(), title: "Page Shot test", pages: 4)
         snap(ResultCardView(shot: fake, url: out.appendingPathComponent("test.png"), close: {}, feed: {}, open: {}), "result-card", out)
