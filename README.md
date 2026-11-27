@@ -16,6 +16,8 @@ Double tap <kbd>⌥ option</kbd> anywhere and he pops up. Tap him and you get a 
 - **my belly**: drag pictures or PDFs onto his face and he eats them. Or select files in Finder and call him. He'll ask if he can eat them. Reorder, then spit it all out as one PDF, PNG or Word doc.
 - **sketchbook**: everything you've taken, in a clean grid or list, grouped by day. Search finds words *inside* your screenshots. Filter, star, rename, combine, export.
 
+Or skip him: <kbd>⌥⇧1</kbd> snap, <kbd>⌥⇧2</kbd> long shot, <kbd>⌥⇧3</kbd> page shot. You can turn these off in settings.
+
 Click his face for the dial (or press 1 to 6), double click it to jump to the sketchbook, right click for a menu. Poke him a few times and see what happens.
 
 He's not in your dock. He shows up there only while the sketchbook is open, and tucks himself away when you're done.
@@ -56,7 +58,7 @@ That builds `Gobble.app`, puts it in `~/Applications` and opens it. First launch
 
 ## Settings
 
-Pick the key you double tap (option, control, command or shift), A4, Letter or screen-sized pages, margins, where shots get saved (`~/Pictures/Gobble` by default), how long to wait between scrolls for slow sites, sounds, menu bar icon and open at login.
+Pick the key you double tap (option, control, command or shift), A4, Letter or screen-sized pages, margins, the ⌥⇧ shortcuts, where shots get saved (`~/Pictures/Gobble` by default), how long to wait between scrolls for slow sites, sounds, menu bar icon and open at login.
 
 ## Tips
 

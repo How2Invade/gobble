@@ -48,6 +48,12 @@ final class AppController: NSObject, NSApplicationDelegate {
             if let s = self.session { s.stop() } else { self.mascot.escape() }
         }
         hotkey.start()
+        Shortcuts.onPress = { [weak self] a in
+            guard let self, !self.busy else { return }
+            self.mascot.hide()
+            self.perform(a)
+        }
+        Shortcuts.sync()
 
         mascot.onAction = { [weak self] a in self?.perform(a) }
         buildMainMenu()
@@ -91,15 +97,16 @@ final class AppController: NSObject, NSApplicationDelegate {
                 let i = NSMenuItem(title: t, action: #selector(menuPick(_:)), keyEquivalent: key)
                 i.target = self
                 i.representedObject = a?.rawValue
+                if Int(key) != nil { i.keyEquivalentModifierMask = [.option, .shift] }
                 m.addItem(i)
             }
             let summon = NSMenuItem(title: "Call Gobble  (double tap \(Prefs.shared.trigger.label))", action: #selector(summon), keyEquivalent: "")
             summon.target = self
             m.addItem(summon)
             m.addItem(.separator())
-            add("Snap an Area", "", .shot)
-            add("Long Shot", "", .long)
-            add("Page Shot (PDF)", "", .pages)
+            add("Snap an Area", "1", .shot)
+            add("Long Shot", "2", .long)
+            add("Page Shot (PDF)", "3", .pages)
             m.addItem(.separator())
             add("Sketchbook", "", .library)
             add("Settings…", ",", .settings)
@@ -325,9 +332,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             item("Quit Gobble", #selector(NSApplication.terminate(_:)), "q"),
         ])
         menu("File", [
-            pick("Snap an Area", .shot, "1", [.command, .shift]),
-            pick("Long Shot", .long, "2", [.command, .shift]),
-            pick("Page Shot", .pages, "3", [.command, .shift]),
+            pick("Snap an Area", .shot, "1", [.option, .shift]),
+            pick("Long Shot", .long, "2", [.option, .shift]),
+            pick("Page Shot", .pages, "3", [.option, .shift]),
             .separator(),
             pick("Sketchbook", .library, "o"),
             item("Close Window", #selector(NSWindow.performClose(_:)), "w"),

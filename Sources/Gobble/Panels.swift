@@ -43,6 +43,7 @@ struct SettingsView: View {
                     section("little things") {
                         row("copy shots to clipboard", $p.copyToClipboard)
                         row("tuck me away when idle", $p.autoTuck)
+                        row("⌥⇧1 / 2 / 3 for snap, long, page", $p.shortcuts)
                         row("sounds", $p.playSounds)
                         row("show me in the menu bar", $p.showMenuBarIcon)
                         row("open at login", $p.launchAtLogin)

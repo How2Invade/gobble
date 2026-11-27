@@ -59,6 +59,7 @@ final class Prefs: ObservableObject {
     @Published var showMenuBarIcon: Bool { didSet { d.set(showMenuBarIcon, forKey: "menubar"); NotificationCenter.default.post(name: .gobbleMenuBarChanged, object: nil) } }
     @Published var playSounds: Bool { didSet { d.set(playSounds, forKey: "sounds") } }
     @Published var autoTuck: Bool { didSet { d.set(autoTuck, forKey: "autoTuck") } }
+    @Published var shortcuts: Bool { didSet { d.set(shortcuts, forKey: "shortcuts"); Task { @MainActor in Shortcuts.sync() } } }
     @Published var pageMargin: Double { didSet { d.set(pageMargin, forKey: "margin") } }
     @Published var scrollDelay: Double { didSet { d.set(scrollDelay, forKey: "scrollDelay") } }
     @Published var saveFolder: URL { didSet { d.set(saveFolder.path, forKey: "folder") } }
@@ -72,7 +73,7 @@ final class Prefs: ObservableObject {
 
     private init() {
         d.register(defaults: ["trigger": "option", "pageStyle": "a4", "copy": true, "menubar": true,
-                              "sounds": true, "autoTuck": true, "margin": 24.0, "scrollDelay": 0.35])
+                              "sounds": true, "autoTuck": true, "shortcuts": true, "margin": 24.0, "scrollDelay": 0.35])
         trigger = TriggerKey(rawValue: d.string(forKey: "trigger") ?? "") ?? .option
         pageStyle = PageStyle(rawValue: d.string(forKey: "pageStyle") ?? "") ?? .a4
         layout = PDFLayout(rawValue: d.string(forKey: "layout") ?? "") ?? .flow
@@ -80,6 +81,7 @@ final class Prefs: ObservableObject {
         showMenuBarIcon = d.bool(forKey: "menubar")
         playSounds = d.bool(forKey: "sounds")
         autoTuck = d.bool(forKey: "autoTuck")
+        shortcuts = d.bool(forKey: "shortcuts")
         pageMargin = d.double(forKey: "margin")
         scrollDelay = d.double(forKey: "scrollDelay")
         if let p = d.string(forKey: "folder") {
