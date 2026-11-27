@@ -14,6 +14,8 @@ Double tap <kbd>⌥ option</kbd> anywhere and he pops up. Tap him and you get a 
 - **long shot**: pick the part that scrolls. He scrolls it for you and stitches everything into one tall picture. Sticky headers and footers don't get repeated.
 - **page shot**: same thing, but you get a proper PDF with page 1, page 2, page 3. Pages get cut in the gaps between lines, so text doesn't get sliced in half.
 - **my belly**: drag pictures or PDFs onto his face and he eats them. Or select files in Finder and call him. He'll ask if he can eat them. Reorder, then spit it all out as one PDF, PNG or Word doc.
+- **pin it**: stick any shot on top of everything while you work. Drag it around, pinch to resize, double click to close.
+- **copy text**: grab the words out of any shot, straight to your clipboard.
 - **sketchbook**: everything you've taken, in a clean grid or list, grouped by day. Search finds words *inside* your screenshots. Filter, star, rename, combine, export.
 
 Or skip him: <kbd>⌥⇧1</kbd> snap, <kbd>⌥⇧2</kbd> long shot, <kbd>⌥⇧3</kbd> page shot. You can turn these off in settings.
