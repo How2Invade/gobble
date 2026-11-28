@@ -1,6 +1,6 @@
 cask "gobble" do
   version "1.0"
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+  sha256 "b71f54c509f1f3bde357adb5f289fdc60f27240ee0fdfbcd5de8046e81fc6df1"
 
   url "https://github.com/How2Invade/gobble/releases/download/v#{version}/Gobble.dmg"
   name "Gobble"
