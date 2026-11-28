@@ -41,6 +41,20 @@ enum SelfTest {
             try? Exporter.writePNG(got, to: out.appendingPathComponent("stitch-\(name.replacingOccurrences(of: " ", with: "_")).png"))
         }
 
+        // a sidebar that doesn't scroll should show up once, not in every strip
+        do {
+            let page = fakePage(width: 900, height: 3600, gaps: false)
+            let offs = stride(from: 0, through: 2400, by: 400).map { $0 }
+            let frames = offs.map { withSidebar(frame(page: page, offset: $0, view: 820, header: 0, footer: 0)) }
+            let st = Stitcher(first: frames[0])
+            for (i, f) in frames.dropFirst().enumerated() { _ = st.add(f, expected: offs[i + 1] - offs[i]) }
+            if let got = st.result() {
+                let marks = markerRuns(got, x: 100)
+                log("\(marks == 1 ? "✓" : "✗") stitch sidebar: marker shows \(marks)x, want 1")
+                try? Exporter.writePNG(got, to: out.appendingPathComponent("stitch-sidebar.png"))
+            } else { log("✗ stitch sidebar: no result") }
+        }
+
         // 2. page cutting should land in white space, not through text
         let tall = fakePage(width: 900, height: 5200, gaps: true)
         let cuts = Paginator.cuts(for: tall, pageHeight: 1270)
@@ -200,6 +214,34 @@ enum SelfTest {
             ctx.fill(CGRect(x: w - 200, y: 18, width: 150, height: 16))
         }
         return ctx.makeImage()!
+    }
+
+    /// a fixed left panel with a red marker near its bottom
+    static func withSidebar(_ f: CGImage) -> CGImage {
+        let ctx = CGContext(data: nil, width: f.width, height: f.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+        ctx.draw(f, in: CGRect(x: 0, y: 0, width: f.width, height: f.height))
+        ctx.setFillColor(CGColor(gray: 0.95, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 200, height: f.height))
+        ctx.setFillColor(CGColor(red: 0.9, green: 0.1, blue: 0.1, alpha: 1))
+        ctx.fill(CGRect(x: 30, y: 60, width: 140, height: 24))
+        return ctx.makeImage()!
+    }
+
+    /// how many separate red blocks a column has
+    static func markerRuns(_ img: CGImage, x: Int) -> Int {
+        guard let col = img.cropping(to: CGRect(x: x, y: 0, width: 1, height: img.height)) else { return -1 }
+        var px = [UInt8](repeating: 0, count: img.height * 4)
+        let ctx = CGContext(data: &px, width: 1, height: img.height, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.draw(col, in: CGRect(x: 0, y: 0, width: 1, height: img.height))
+        var runs = 0, inside = false
+        for y in 0..<img.height {
+            let red = px[y * 4] > 180 && px[y * 4 + 1] < 80
+            if red && !inside { runs += 1 }
+            inside = red
+        }
+        return runs
     }
 
     static func meanDiff(_ a: CGImage, _ b: CGImage) -> Double {

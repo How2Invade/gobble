@@ -147,6 +147,25 @@ enum Pixels {
         return ctx.makeImage()
     }
 
+    /// Covers the side columns with the row above stretched down, so sidebars that don't scroll show up once.
+    static func coverSides(_ s: CGImage, left: Int, right: Int, above: CGImage) -> CGImage? {
+        guard left > 0 || right > 0, let row = above.cropping(to: CGRect(x: 0, y: above.height - 1, width: above.width, height: 1)),
+              let ctx = CGContext(data: nil, width: s.width, height: s.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return s }
+        let h = CGFloat(s.height), w = CGFloat(s.width)
+        ctx.draw(s, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.interpolationQuality = .none
+        for (x, width) in [(0, left), (s.width - right, right)] where width > 0 {
+            ctx.saveGState()
+            ctx.clip(to: CGRect(x: CGFloat(x), y: 0, width: CGFloat(width), height: h))
+            ctx.draw(row, in: CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.restoreGState()
+        }
+        return ctx.makeImage()
+    }
+
     static func crop(_ img: CGImage, top: Int, height: Int) -> CGImage? {
         img.cropping(to: CGRect(x: 0, y: top, width: img.width, height: height))
     }
@@ -193,6 +212,20 @@ struct Signature {
 }
 
 enum Matcher {
+    /// signature columns at each edge that stayed put while the middle scrolled (sidebars)
+    static func stillSides(_ a: Signature, _ b: Signature, top: Int, bottom: Int) -> (left: Int, right: Int) {
+        let rows = top..<(min(a.rows, b.rows) - bottom)
+        guard rows.count > 60 else { return (0, 0) }
+        func still(_ c: Int) -> Bool {
+            var d = 0
+            for r in rows { d += abs(Int(a.px[r * Signature.cols + c]) - Int(b.px[r * Signature.cols + c])) }
+            return d < rows.count // under 1 grey level per row on average
+        }
+        var l = 0; while l < Signature.cols / 2 && still(l) { l += 1 }
+        var r = 0; while r < Signature.cols / 2 && still(Signature.cols - 1 - r) { r += 1 }
+        return (l, r)
+    }
+
     /// rows at the top that did not move (sticky headers, toolbars)
     static func fixedTop(_ a: Signature, _ b: Signature) -> Int {
         let cap = Int(Double(a.rows) * 0.35)
@@ -353,6 +386,7 @@ final class ScrollSession {
                 onProgress?(stitcher.frames, stitcher.totalHeight)
             case .noMove:
                 stuck += 1
+                try await Task.sleep(nanoseconds: 700_000_000) // give lazy loading pages a moment
             case .reversed:
                 direction = -direction
             case .noMatch:
@@ -464,7 +498,9 @@ final class Stitcher {
         }
         let from = accEnd - hit.shift
         let to = sig.rows - bottom
-        if to > from, let s = Pixels.copy(img, top: from, height: to - from) {
+        if to > from, var s = Pixels.copy(img, top: from, height: to - from) {
+            let (l, r) = Matcher.stillSides(prev, sig, top: top, bottom: bottom)
+            if let above = strips.last, let c = Pixels.coverSides(s, left: l * img.width / Signature.cols, right: r * img.width / Signature.cols, above: above) { s = c }
             strips.append(s)
             totalHeight += to - from
             accEnd = to
