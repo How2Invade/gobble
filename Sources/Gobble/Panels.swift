@@ -49,6 +49,17 @@ struct SettingsView: View {
                             Text("click one, then press the new keys. esc cancels, ⌫ clears").font(Fonts.hand(11)).foregroundStyle(Ink.graphite)
                         }
                     }
+                    section("you") {
+                        HStack {
+                            Text("your name").font(Fonts.hand(14))
+                            Spacer()
+                            TextField("", text: $p.name, prompt: Text(Persona.firstName))
+                                .textFieldStyle(.plain).font(Fonts.hand(14)).multilineTextAlignment(.trailing)
+                                .frame(width: 150).padding(.horizontal, 10).padding(.vertical, 5)
+                                .sketched(radius: 8, fill: .white.opacity(0.5), seed: 53)
+                                .accessibilityLabel("your name")
+                        }
+                    }
                     section("little things") {
                         row("copy shots to clipboard", $p.copyToClipboard)
                         row("tuck me away when idle", $p.autoTuck)

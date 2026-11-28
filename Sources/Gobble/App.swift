@@ -407,7 +407,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             guard let self else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 self.mascot.show(at: self.screenCenter)
-                self.mascot.model.say("hi! I'll be around")
+                self.mascot.model.say("hi \(Persona.firstName)! I'll be around")
             }
         }), size: size, resizable: false)
         w.setFrameAutosaveName("")

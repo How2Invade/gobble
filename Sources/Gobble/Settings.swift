@@ -59,6 +59,7 @@ final class Prefs: ObservableObject {
     @Published var showMenuBarIcon: Bool { didSet { d.set(showMenuBarIcon, forKey: "menubar"); NotificationCenter.default.post(name: .gobbleMenuBarChanged, object: nil) } }
     @Published var playSounds: Bool { didSet { d.set(playSounds, forKey: "sounds") } }
     @Published var autoTuck: Bool { didSet { d.set(autoTuck, forKey: "autoTuck") } }
+    @Published var name: String { didSet { d.set(name, forKey: "name") } } // what he calls you
     @Published var shortcuts: Bool { didSet { d.set(shortcuts, forKey: "shortcuts"); Task { @MainActor in Shortcuts.sync() } } }
     @Published var keys: [String: KeyCombo] { didSet { d.set(try? JSONEncoder().encode(keys), forKey: "keys") } } // dial action -> combo
     @Published var pageMargin: Double { didSet { d.set(pageMargin, forKey: "margin") } }
@@ -82,6 +83,7 @@ final class Prefs: ObservableObject {
         showMenuBarIcon = d.bool(forKey: "menubar")
         playSounds = d.bool(forKey: "sounds")
         autoTuck = d.bool(forKey: "autoTuck")
+        name = d.string(forKey: "name") ?? ""
         shortcuts = d.bool(forKey: "shortcuts")
         keys = d.data(forKey: "keys").flatMap { try? JSONDecoder().decode([String: KeyCombo].self, from: $0) } ?? KeyCombo.defaults
         pageMargin = d.double(forKey: "margin")

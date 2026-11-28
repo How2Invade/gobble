@@ -704,9 +704,10 @@ enum FinderAccess {
 }
 
 enum Persona {
-    /// "Meet" from "Meet Mangaonkar", or whatever the Mac's owner is called
+    /// the name picked in the welcome tour, else the Mac owner's first name
     static var firstName: String {
-        NSFullUserName().split(separator: " ").first.map(String.init) ?? "there"
+        let typed = Prefs.shared.name.trimmingCharacters(in: .whitespaces)
+        return typed.isEmpty ? (NSFullUserName().split(separator: " ").first.map(String.init) ?? "there") : typed
     }
 }
 

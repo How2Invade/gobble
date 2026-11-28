@@ -115,13 +115,18 @@ struct OnboardingView: View {
 private struct HelloPage: View {
     @ObservedObject var face: MascotModel
     let next: () -> Void
+    @ObservedObject private var p = Prefs.shared
     @State private var shown = false
     @State private var wave = 0
+    @State private var name = ""
+    @FocusState private var typing: Bool
+
+    private var clean: String { name.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 16) {
             Spacer()
-            MascotFace(model: face, size: 150)
+            MascotFace(model: face, size: 140)
                 .keyframeAnimator(initialValue: 0.0, trigger: wave) { v, a in v.rotationEffect(.degrees(a), anchor: .bottom) } keyframes: { _ in
                     SpringKeyframe(-9, duration: 0.18); SpringKeyframe(8, duration: 0.18); SpringKeyframe(-5, duration: 0.16); SpringKeyframe(0, duration: 0.2)
                 }
@@ -130,23 +135,47 @@ private struct HelloPage: View {
                 .onTapGesture { wave += 1; face.boing += 1 }
             TypeText(text: "hi, I'm Gobble", font: Fonts.script(30))
                 .frame(height: 50)
-            Text("I live on your Mac and eat screenshots.\nlet's set me up, it takes a minute.")
-                .font(Fonts.hand(15)).multilineTextAlignment(.center).foregroundStyle(Ink.graphite)
-                .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 10)
-                .animation(.easeOut(duration: 0.4).delay(0.9), value: shown)
-            Spacer()
-            Button("let's go →", action: next)
-                .buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: 3, size: 17))
-                .keyboardShortcut(.defaultAction)
+            Text(clean.isEmpty ? "what should I call you?" : "hey \(clean)!")
+                .font(Fonts.hand(17)).foregroundStyle(clean.isEmpty ? Ink.graphite : Ink.pencil)
+                .contentTransition(.opacity)
+                .animation(.easeOut(duration: 0.2), value: clean.isEmpty)
                 .opacity(shown ? 1 : 0)
-                .animation(.easeOut(duration: 0.3).delay(1.2), value: shown)
+                .animation(.easeOut(duration: 0.4).delay(0.9), value: shown)
+            TextField("", text: $name, prompt: Text("your name").foregroundStyle(Ink.graphite.opacity(0.6)))
+                .textFieldStyle(.plain)
+                .font(Fonts.hand(20)).multilineTextAlignment(.center).foregroundStyle(Ink.pencil)
+                .focused($typing)
+                .padding(.vertical, 10).frame(width: 260)
+                .sketched(radius: 12, fill: .white.opacity(typing ? 0.8 : 0.5), width: typing ? 1.8 : 1.3, seed: 52)
+                .onSubmit(go)
+                .onChange(of: name) { _, n in if n.count > 24 { name = String(n.prefix(24)) } }
+                .opacity(shown ? 1 : 0).offset(y: shown ? 0 : 10)
+                .animation(.easeOut(duration: 0.4).delay(1.05), value: shown)
+                .accessibilityLabel("your name")
+            Spacer()
+            Button("let's go →", action: go)
+                .buttonStyle(SketchButtonStyle(fill: clean.isEmpty ? Ink.wash.opacity(0.55) : Ink.highlighter, seed: 3, size: 17))
+                .keyboardShortcut(.defaultAction)
+                .disabled(clean.isEmpty)
+                .opacity(shown ? (clean.isEmpty ? 0.5 : 1) : 0)
+                .animation(.easeOut(duration: 0.3), value: clean.isEmpty)
             Spacer().frame(height: 30)
         }
         .padding(.horizontal, 40)
         .onAppear {
+            name = p.name
             withAnimation(.spring(response: 0.5, dampingFraction: 0.55)) { shown = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { wave += 1 }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { typing = true }
         }
+        // he reacts a little while you type
+        .onChange(of: clean.isEmpty) { _, empty in if !empty { face.boing += 1 } }
+    }
+
+    private func go() {
+        guard !clean.isEmpty else { return }
+        p.name = clean
+        next()
     }
 }
 
@@ -386,7 +415,7 @@ private struct DialPage: View {
                     .accessibilityAddTraits(.isButton)
                     .accessibilityLabel(face.dialOpen ? "close the dial" : "open the dial")
             }
-            .frame(width: 380, height: 330)
+            .frame(width: 380, height: 300)
 
             ZStack {
                 if let a = picked {
@@ -440,7 +469,7 @@ private struct DonePage: View {
         VStack(spacing: 16) {
             Spacer()
             MascotFace(model: face, size: 140)
-            Text(ready ? "all set!" : "nom nom…").font(Fonts.script(30))
+            Text(ready ? "all set, \(Persona.firstName)!" : "nom nom…").font(Fonts.script(30))
                 .contentTransition(.opacity)
                 .animation(.easeOut, value: ready)
             Text("double tap \(p.trigger.label) anywhere and I'll pop up.")
