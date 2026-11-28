@@ -27,7 +27,7 @@
     <key>NSAppleEventsUsageDescription</key>
     <string>Gobble asks Finder which files you selected so it can eat them.</string>
     <key>SUFeedURL</key>
-    <string>https://raw.githubusercontent.com/How2Invade/gobble/main/appcast.xml</string>
+    <string>https://gobble.meetmangaonkar.me/appcast.xml</string>
     <key>SUEnableAutomaticChecks</key>
     <true/>
     <key>NSHumanReadableCopyright</key>

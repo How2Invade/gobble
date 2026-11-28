@@ -1,7 +1,7 @@
 #!/bin/bash
 # ./scripts/release.sh 1.1
-# builds a signed release, packs build/Gobble.dmg, updates appcast.xml and Casks/gobble.rb.
-# then: commit those two files, and upload build/Gobble.dmg to a GitHub release called v1.1
+# builds a signed release, puts Gobble.dmg and appcast.xml in site/ (the website serves them),
+# and updates Casks/gobble.rb. then commit and push, Vercel does the rest.
 set -e
 cd "$(dirname "$0")/.."
 VERSION="$1"
@@ -19,9 +19,10 @@ export VERSION
 DMG=build/Gobble.dmg
 SIG=$("$BIN/sign_update" "$DMG")   # sparkle:edSignature="..." length="..."
 SHA=$(shasum -a 256 "$DMG" | cut -d' ' -f1)
-URL="https://github.com/How2Invade/gobble/releases/download/v$VERSION/Gobble.dmg"
+URL="https://gobble.meetmangaonkar.me/Gobble.dmg"
+cp "$DMG" site/Gobble.dmg
 
-cat > appcast.xml <<XML
+cat > site/appcast.xml <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
@@ -43,5 +44,4 @@ sed -i '' -e "s/version \".*\"/version \"$VERSION\"/" -e "s/sha256 \".*\"/sha256
 echo
 echo "done: $DMG ($VERSION)"
 echo "next:"
-echo "  git add appcast.xml Casks/gobble.rb && git commit -m \"released $VERSION\" && git push"
-echo "  gh release create v$VERSION $DMG --title \"Gobble $VERSION\" --notes \"what changed\""
+echo "  git add site Casks && git commit -m \"released $VERSION\" && git push"

@@ -292,6 +292,20 @@ footer .small { margin-top: 70px; color: var(--graphite); font-size: .9rem; disp
 footer .small a:hover { color: var(--ink); }
 
 #confetti { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
+.howto { position: fixed; inset: 0; z-index: 65; display: grid; place-items: center; padding: 20px; background: rgba(41,38,31,.35); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity .3s; }
+.howto.on { opacity: 1; pointer-events: auto; }
+.howto .box { --fill: var(--paper); --r: 22px; width: min(100%, 520px); padding: 30px 28px 24px; position: relative; scale: .92; transition: scale .45s var(--spring); }
+.howto.on .box { scale: 1; }
+.howto .box { min-width: 0; } .howto .code code { min-width: 0; }
+.howto h3 { font-family: Apple, cursive; font-weight: 400; font-size: 1.6rem; margin-bottom: 18px; }
+.howto ol { list-style: none; display: grid; gap: 14px; counter-reset: s; }
+.howto li { display: flex; gap: 12px; align-items: baseline; counter-increment: s; }
+.howto li::before { content: counter(s); --fill: var(--hl); flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 2px solid var(--ink); border-radius: 50%; background: var(--hl); font-size: .9rem; }
+.howto li span { color: var(--graphite); }
+.howto li b { font-weight: 400; color: var(--ink); background: linear-gradient(transparent 60%, rgba(255,227,92,.8) 60%); }
+.howto .or { margin: 20px 0 8px; color: var(--graphite); font-size: .95rem; }
+.howto .x { position: absolute; top: 12px; right: 16px; font-size: 1.6rem; line-height: 1; color: var(--graphite); }
+.howto .again { display: block; margin-top: 14px; font-size: .9rem; color: var(--graphite); text-decoration: underline; }
 .toast { --fill: var(--ink); position: fixed; left: 50%; bottom: 26px; translate: -50% calc(100% + 60px); color: var(--paper); padding: .6em 1.3em; z-index: 70; transition: translate .5s var(--spring); }
 .toast.on { translate: -50% 0; }
 
@@ -336,7 +350,7 @@ body.demo .desk { margin-top: 0; }
       <h1 class="reveal" style="--d:.1s">a little guy who <span class="under">eats<svg viewBox="0 0 120 14" preserveAspectRatio="none"><path d="M3 9 C 30 3, 60 13, 117 5"/></svg></span> your screenshots.</h1>
       <p class="lede reveal" style="--d:.2s">Free Mac app for screenshots that keep scrolling.</p>
       <div class="ctas reveal" style="--d:.3s">
-        <a class="btn primary sketch" href="https://github.com/How2Invade/gobble/releases/latest/download/Gobble.dmg">
+        <a class="btn primary sketch" href="Gobble.dmg" download data-dl>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14"/></svg>
           download for Mac
         </a>
@@ -441,8 +455,7 @@ body.demo .desk { margin-top: 0; }
       </div>
       <div class="panel on" data-panel="dmg">
         <ol class="how"><li>download, open, drag him into Applications</li><li>open Gobble, he shows you around</li></ol>
-        <p></p>
-        <a class="btn primary sketch" href="https://github.com/How2Invade/gobble/releases/latest/download/Gobble.dmg">
+        <a class="btn primary sketch" href="Gobble.dmg" download data-dl>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14"/></svg>
           download Gobble.dmg
         </a>
@@ -458,7 +471,7 @@ body.demo .desk { margin-top: 0; }
         <p>Needs Xcode or the Swift command line tools.</p>
         <div class="code sketch"><code><span class="p">$ </span>git clone https://github.com/How2Invade/gobble && cd gobble && ./build.sh install</code><button class="copy sketch" data-copy="git clone https://github.com/How2Invade/gobble && cd gobble && ./build.sh install">copy</button></div>
       </div>
-      <div class="note sketch"><b>Mac won't open him?</b> System Settings → Privacy &amp; Security → <b>Open Anyway</b>. Just once.</div>
+      <div class="note sketch"><b>Mac says "Not Opened"?</b> Click Done, then System Settings → Privacy &amp; Security → <b>Open Anyway</b>. Or paste <code>xattr -cr /Applications/Gobble.app</code> in Terminal. Just once.</div>
     </div>
   </div>
 </section>
@@ -467,7 +480,7 @@ body.demo .desk { margin-top: 0; }
   <img class="bye" id="bye" src="assets/img/happy.webp" alt="Gobble smiling" width="320" height="348" loading="lazy">
   <h2 class="reveal">he's hungry.</h2>
   <div class="ctas reveal" style="--d:.1s">
-    <a class="btn primary sketch" href="https://github.com/How2Invade/gobble/releases/latest/download/Gobble.dmg">download for Mac</a>
+    <a class="btn primary sketch" href="Gobble.dmg" download data-dl>download for Mac</a>
     <a class="btn sketch" href="https://github.com/How2Invade/gobble" target="_blank" rel="noopener">
       <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 00-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 015.8 0C17.3 4.8 18.3 5.1 18.3 5.1c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0012 .5z"/></svg>
       star on GitHub <span class="count" data-stars></span>
@@ -481,6 +494,20 @@ body.demo .desk { margin-top: 0; }
 </footer>
 
 <canvas id="confetti"></canvas>
+<div class="howto" id="howto" role="dialog" aria-modal="true" aria-labelledby="howtoTitle">
+  <div class="box sketch">
+    <button class="x" id="howtoX" aria-label="close">×</button>
+    <h3 id="howtoTitle">he's on his way ↓</h3>
+    <ol>
+      <li><span>Open <b>Gobble.dmg</b> from Downloads, drag Gobble into <b>Applications</b>.</span></li>
+      <li><span>Open Gobble. Your Mac says <b>"Gobble" Not Opened</b>. Click <b>Done</b>.</span></li>
+      <li><span>Open <b>System Settings → Privacy &amp; Security</b>, scroll down, click <b>Open Anyway</b>.</span></li>
+    </ol>
+    <p class="or">or skip 2 and 3, paste this in Terminal once:</p>
+    <div class="code sketch"><code>xattr -cr /Applications/Gobble.app</code><button class="copy sketch" data-copy="xattr -cr /Applications/Gobble.app">copy</button></div>
+    <a class="again" href="Gobble.dmg" download>download didn't start? click here</a>
+  </div>
+</div>
 <div class="toast sketch" id="toast">copied!</div>
 
 <script>
@@ -515,6 +542,14 @@ $$("[data-copy]").forEach(b => b.addEventListener("click", async () => {
   if (b.classList.contains("copy")) { const o = b.textContent; b.textContent = "copied ✓"; b.classList.add("done"); setTimeout(() => { b.textContent = o; b.classList.remove("done"); }, 1600); }
   say("copied! paste it in Terminal"); burst(b);
 }));
+
+/* after download: how to open him */
+const howto = $("#howto");
+const closeHow = () => howto.classList.remove("on");
+$$("[data-dl]").forEach(a => a.addEventListener("click", () => setTimeout(() => howto.classList.add("on"), 300)));
+$("#howtoX").addEventListener("click", closeHow);
+howto.addEventListener("click", e => { if (e.target === howto) closeHow(); });
+addEventListener("keydown", e => { if (e.key === "Escape") closeHow(); });
 
 /* tabs */
 $$(".tab").forEach(t => t.addEventListener("click", () => {
