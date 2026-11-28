@@ -4,11 +4,11 @@
     <title>Gobble</title>
     <item>
       <title>1.0</title>
-      <pubDate>Sat, 28 Nov 2026 20:57:40 +0530</pubDate>
+      <pubDate>Sun, 29 Nov 2026 01:23:09 +0530</pubDate>
       <sparkle:version>1.0</sparkle:version>
       <sparkle:shortVersionString>1.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/How2Invade/gobble/releases/download/v1.0/Gobble.dmg" sparkle:edSignature="GGSH10mDsnU7805bJbZ4Lh0klomiXMkR7FApTpaIb1OqlkFeamQqN2uR9/3dXEF94vIf1M42KqjXKtE/FyM0Dw==" length="5250937" type="application/octet-stream"/>
+      <enclosure url="https://gobble.meetmangaonkar.me/Gobble.dmg" sparkle:edSignature="XoL31etAXrqQCxLbUgAya5BrMQYFU+6ypxK37JAv/h+kqb5+ohLZ5R6DZvJkKQO88VkFIBj2qI+0oQgBNKY+Dw==" length="5251895" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
