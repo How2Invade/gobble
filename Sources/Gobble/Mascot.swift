@@ -142,13 +142,17 @@ struct DialIcon: View {
                 p.move(to: CGPoint(x: w * 0.33, y: h * 0.2)); p.addLine(to: CGPoint(x: w * 0.33, y: h * 0.82))
                 for y in [0.34, 0.46] { p.move(to: CGPoint(x: w * 0.42, y: h * y)); p.addLine(to: CGPoint(x: w * 0.66, y: h * y)) }
             case .settings:
-                let c = CGPoint(x: w / 2, y: h / 2)
-                p.addEllipse(in: CGRect(x: c.x - 6, y: c.y - 6, width: 12, height: 12))
-                for i in 0..<8 {
-                    let a = Double(i) * .pi / 4
-                    p.move(to: CGPoint(x: c.x + cos(a) * 9, y: c.y + sin(a) * 9))
-                    p.addLine(to: CGPoint(x: c.x + cos(a) * 13, y: c.y + sin(a) * 13))
+                // a cog: 8 square teeth round a ring, hole in the middle
+                let c = CGPoint(x: w / 2, y: h / 2), r = min(w, h)
+                let outer = r * 0.34, inner = r * 0.25, teeth = 8
+                for i in 0..<(teeth * 4) {
+                    let a = Double(i) / Double(teeth * 4) * 2 * .pi - .pi / 2
+                    let rad = (i % 4 == 1 || i % 4 == 2) ? outer : inner
+                    let pt = CGPoint(x: c.x + cos(a) * rad, y: c.y + sin(a) * rad)
+                    if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
                 }
+                p.closeSubpath()
+                p.addEllipse(in: CGRect(x: c.x - r * 0.1, y: c.y - r * 0.1, width: r * 0.2, height: r * 0.2))
             }
             ctx.stroke(p, with: ink, style: style)
         }
