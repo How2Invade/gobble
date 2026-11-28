@@ -19,6 +19,13 @@ enum Permissions {
             open("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
         }
     }
+    // ⌥⇧ shortcuts: macOS hides key presses from us without input monitoring
+    static var keys: Bool { CGPreflightListenEventAccess() }
+    static func askKeys() {
+        if !CGRequestListenEventAccess() {
+            open("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+        }
+    }
     private static func open(_ s: String) {
         if let u = URL(string: s) { NSWorkspace.shared.open(u) }
     }
@@ -92,7 +99,7 @@ final class DoubleTapMonitor {
 }
 
 /// ⌥⇧1 snap, ⌥⇧2 long shot, ⌥⇧3 page shot, from anywhere.
-/// macOS 15 refuses ⌥⇧ hotkeys the normal way, so we catch the keys with an event tap (needs accessibility).
+/// macOS 15 refuses ⌥⇧ hotkeys the normal way, so we catch the keys with an event tap (needs accessibility + input monitoring).
 @MainActor
 enum Shortcuts {
     private static let keys: [Int64: DialAction] = [18: .shot, 19: .long, 20: .pages] // 1 2 3
@@ -104,20 +111,21 @@ enum Shortcuts {
 
     static func start() {
         guard tap == nil else { return }
+        if retry == nil && !Permissions.keys { CGRequestListenEventAccess() } // asks once
         let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
         // runs on the main run loop, so main actor is safe in here
-        tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                                eventsOfInterest: mask, callback: { _, type, event, _ in
+        guard Permissions.keys, let t = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                                          eventsOfInterest: mask, callback: { _, type, event, _ in
             MainActor.assumeIsolated { Shortcuts.handle(type, event) ? nil : Unmanaged.passUnretained(event) }
-        }, userInfo: nil)
-        guard let tap else {
-            // no accessibility yet, try again in a bit
+        }, userInfo: nil) else {
+            // no permission yet, try again in a bit
             retry = retry ?? Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in MainActor.assumeIsolated { start() } }
             return
         }
+        tap = t
         retry?.invalidate(); retry = nil
-        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, t, 0), .commonModes)
+        CGEvent.tapEnable(tap: t, enable: true)
     }
 
     static func stop() {

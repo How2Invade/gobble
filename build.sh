@@ -22,7 +22,7 @@ if [ -z "$SIGN_ID" ]; then
   SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | grep -m1 -oE '"(Apple Development|Developer ID Application)[^"]*"' | tr -d '"')
 fi
 codesign --force --deep --sign "${SIGN_ID:--}" "$APP" >/dev/null 2>&1
-echo "built $APP"
+echo "built $APP (signed: ${SIGN_ID:-ad-hoc, permissions reset every build})"
 
 case "$1" in
   test)
