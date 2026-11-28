@@ -1,9 +1,5 @@
 import AppKit
 import ApplicationServices
-import Carbon.HIToolbox
-import os
-
-private let keyLog = Logger(subsystem: "me.meetmangaonkar.gobble", category: "keys")
 
 enum Permissions {
     static var screen: Bool { CGPreflightScreenCaptureAccess() }
@@ -96,39 +92,50 @@ final class DoubleTapMonitor {
 }
 
 /// ⌥⇧1 snap, ⌥⇧2 long shot, ⌥⇧3 page shot, from anywhere.
+/// macOS 15 refuses ⌥⇧ hotkeys the normal way, so we catch the keys with an event tap (needs accessibility).
 @MainActor
 enum Shortcuts {
-    private static let actions: [DialAction] = [.shot, .long, .pages]
-    private static var refs: [EventHotKeyRef] = []
-    private static var handler: EventHandlerRef?
+    private static let keys: [Int64: DialAction] = [18: .shot, 19: .long, 20: .pages] // 1 2 3
+    private static var tap: CFMachPort?
+    private static var retry: Timer?
     static var onPress: ((DialAction) -> Void)?
 
     static func sync() { Prefs.shared.shortcuts ? start() : stop() }
 
-    // dispatcher target, not app target: the app target only fires while Gobble is in front
     static func start() {
-        guard refs.isEmpty else { return }
-        if handler == nil {
-            var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetEventDispatcherTarget(), { _, event, _ in
-                var id = EventHotKeyID()
-                GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
-                let i = Int(id.id)
-                DispatchQueue.main.async { MainActor.assumeIsolated { if i < Shortcuts.actions.count { Shortcuts.onPress?(Shortcuts.actions[i]) } } }
-                return noErr
-            }, 1, &spec, nil, &handler)
+        guard tap == nil else { return }
+        let mask = CGEventMask(1 << CGEventType.keyDown.rawValue)
+        // runs on the main run loop, so main actor is safe in here
+        tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                eventsOfInterest: mask, callback: { _, type, event, _ in
+            MainActor.assumeIsolated { Shortcuts.handle(type, event) ? nil : Unmanaged.passUnretained(event) }
+        }, userInfo: nil)
+        guard let tap else {
+            // no accessibility yet, try again in a bit
+            retry = retry ?? Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in MainActor.assumeIsolated { start() } }
+            return
         }
-        for (i, key) in [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3].enumerated() {
-            var ref: EventHotKeyRef?
-            let id = EventHotKeyID(signature: OSType(0x47424C45), id: UInt32(i)) // 'GBLE'
-            let err = RegisterEventHotKey(UInt32(key), UInt32(optionKey | shiftKey), id, GetEventDispatcherTarget(), 0, &ref)
-            if err != noErr { keyLog.error("couldn't grab ⌥⇧\(i + 1, privacy: .public): \(err, privacy: .public)") }
-            if err == noErr, let ref { refs.append(ref) }
-        }
+        retry?.invalidate(); retry = nil
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
     }
 
     static func stop() {
-        refs.forEach { UnregisterEventHotKey($0) }
-        refs.removeAll()
+        retry?.invalidate(); retry = nil
+        if let tap { CGEvent.tapEnable(tap: tap, enable: false); CFMachPortInvalidate(tap) }
+        tap = nil
+    }
+
+    /// true = we ate the key
+    private static func handle(_ type: CGEventType, _ e: CGEvent) -> Bool {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            return false
+        }
+        let mods = e.flags.intersection([.maskShift, .maskAlternate, .maskCommand, .maskControl])
+        guard type == .keyDown, mods == [.maskShift, .maskAlternate],
+              let a = keys[e.getIntegerValueField(.keyboardEventKeycode)] else { return false }
+        if e.getIntegerValueField(.keyboardEventAutorepeat) == 0 { DispatchQueue.main.async { onPress?(a) } }
+        return true
     }
 }
