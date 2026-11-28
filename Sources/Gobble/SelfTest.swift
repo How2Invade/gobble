@@ -55,6 +55,29 @@ enum SelfTest {
             } else { log("✗ stitch sidebar: no result") }
         }
 
+        // the end of a page: content runs out, the rest is empty, the last scroll moves less than asked
+        do {
+            let content = fakePage(width: 900, height: 1300, gaps: false)
+            let ctx = CGContext(data: nil, width: 900, height: 1700, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 900, height: 1700))
+            ctx.draw(content, in: CGRect(x: 0, y: 400, width: 900, height: 1300))
+            let page = ctx.makeImage()!
+            let offs = [0, 450, 900, 940, 940]
+            let frames = offs.map { frame(page: page, offset: $0, view: 820, header: 60, footer: 0) }
+            let st = Stitcher(first: frames[0])
+            var trail: [String] = []
+            for f in frames.dropFirst() { trail.append("\(st.add(f, expected: 450))") }
+            if let got = st.result() {
+                let want = 60 + 1700
+                let diff = meanDiff(got, frame(page: page, offset: 0, view: want, header: 60, footer: 0))
+                let ok = abs(got.height - want) < 4 && diff < 1.0
+                log("\(ok ? "✓" : "✗") stitch page end: got \(got.height)px want \(want)px, diff \(String(format: "%.2f", diff))")
+                if !ok { log("   steps: \(trail.joined(separator: " "))") }
+                try? Exporter.writePNG(got, to: out.appendingPathComponent("stitch-page_end.png"))
+            } else { log("✗ stitch page end: no result") }
+        }
+
         // markup: arrow, box and highlighter baked into a copy
         do {
             let base = frame(page: fakePage(width: 900, height: 900, gaps: false), offset: 0, view: 600, header: 50, footer: 0)
