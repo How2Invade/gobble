@@ -68,8 +68,15 @@ struct SettingsView: View {
                         PermissionRow(title: "scroll + hear the hotkey", ok: Permissions.accessibility, action: Permissions.askAccessibility)
                         PermissionRow(title: "catch shortcuts", ok: Shortcuts.running, action: Permissions.askKeys)
                     }
-                    Button("replay the welcome tour") { AppController.shared.showOnboarding() }
-                        .buttonStyle(SketchButtonStyle(seed: 15, size: 13)).frame(maxWidth: .infinity)
+                    HStack(spacing: 10) {
+                        Button("replay the welcome tour") { AppController.shared.showOnboarding() }
+                            .buttonStyle(SketchButtonStyle(seed: 15, size: 13))
+                        if Updates.enabled {
+                            Button("check for updates") { Updates.check() }.buttonStyle(SketchButtonStyle(seed: 16, size: 13))
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    Text("version \(Updates.version)").font(Fonts.hand(11)).foregroundStyle(Ink.graphite).frame(maxWidth: .infinity)
                     Text("made by Meet Mangaonkar").font(Fonts.script(13)).foregroundStyle(Ink.graphite).frame(maxWidth: .infinity)
                 }
                 .padding(28)

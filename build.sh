@@ -17,6 +17,18 @@ cp "$BIN" "$APP/Contents/MacOS/Gobble"
 cp Support/Info.plist "$APP/Contents/Info.plist"
 cp -R Resources/* "$APP/Contents/Resources/"
 
+# Sparkle (updates) lives next to the binary after swift build
+mkdir -p "$APP/Contents/Frameworks"
+SPARKLE="$(dirname "$BIN")/Sparkle.framework"
+[ -d "$SPARKLE" ] || SPARKLE=$(find .build/artifacts -type d -name Sparkle.framework -path "*macos*" | head -1)
+cp -R "$SPARKLE" "$APP/Contents/Frameworks/"
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/Gobble" 2>/dev/null || true
+
+# release builds: version and update key come from scripts/release.sh
+PLIST="$APP/Contents/Info.plist"
+[ -n "$VERSION" ] && /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" -c "Set :CFBundleVersion $VERSION" "$PLIST"
+[ -n "$SPARKLE_KEY" ] && /usr/libexec/PlistBuddy -c "Add :SUPublicEDKey string $SPARKLE_KEY" "$PLIST"
+
 # a real signing identity lets macOS remember permissions between builds
 if [ -z "$SIGN_ID" ]; then
   SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null | grep -m1 -oE '"(Apple Development|Developer ID Application)[^"]*"' | tr -d '"')

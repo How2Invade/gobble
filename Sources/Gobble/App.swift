@@ -38,6 +38,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             exit(0)
         }
         _ = Library.shared
+        Updates.start()
 
         hotkey.onDoubleTap = { [weak self] in
             guard let self, !self.busy else { return }
@@ -114,6 +115,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             m.addItem(.separator())
             add("Sketchbook", "", .library)
             add("Settings…", ",", .settings)
+            if Updates.enabled {
+                let u = NSMenuItem(title: "Check for Updates…", action: #selector(checkUpdates), keyEquivalent: "")
+                u.target = self
+                m.addItem(u)
+            }
             m.addItem(.separator())
             let q = NSMenuItem(title: "Quit Gobble", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             m.addItem(q)
@@ -127,6 +133,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     @objc private func summon() { mascot.show(at: screenCenter) }
+    @objc private func checkUpdates() { Updates.check() }
     @objc private func menuPick(_ sender: NSMenuItem) {
         if let raw = sender.representedObject as? String, let a = DialAction(rawValue: raw) { perform(a) }
     }
@@ -333,6 +340,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             item("About Gobble", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
             pick("Settings…", .settings, ","),
+            item("Check for Updates…", #selector(checkUpdates), target: self),
             .separator(),
             item("Hide Gobble", #selector(NSApplication.hide(_:)), "h"),
             item("Quit Gobble", #selector(NSApplication.terminate(_:)), "q"),
