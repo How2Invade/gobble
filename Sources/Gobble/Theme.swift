@@ -188,7 +188,12 @@ struct SketchToggle: View {
                     Text("OFF").font(Fonts.hand(10)).opacity(isOn ? 0.0 : 1).frame(maxWidth: .infinity)
                 }
                 .foregroundStyle(Ink.graphite)
-                Text("III").font(Fonts.hand(10)).foregroundStyle(Ink.pencil)
+                KnobMark(on: isOn)
+                    .stroke(Ink.pencil, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                    .frame(width: 10, height: 10)
+                    .id(isOn) // redraw the mark each flip
+                    .transition(.opacity)
+                    .modifier(Scribble())
                     .frame(width: 26, height: 20)
                     .sketched(radius: 5, fill: isOn ? Ink.highlighter : Ink.wash, width: 1.4, seed: isOn ? 3 : 9)
                     .padding(2)
@@ -200,6 +205,34 @@ struct SketchToggle: View {
         .buttonStyle(.plain)
         .accessibilityValue(isOn ? "on" : "off")
         .accessibilityAddTraits(.isToggle)
+    }
+}
+
+/// The doodle on the toggle knob: a tick when on, a little cross when off.
+struct KnobMark: Shape {
+    let on: Bool
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        if on {
+            p.move(to: CGPoint(x: r.minX, y: r.midY + 1))
+            p.addLine(to: CGPoint(x: r.minX + r.width * 0.38, y: r.maxY))
+            p.addQuadCurve(to: CGPoint(x: r.maxX + 1, y: r.minY - 1), control: CGPoint(x: r.midX + 1, y: r.midY - 1))
+        } else {
+            p.move(to: CGPoint(x: r.minX + 1, y: r.minY + 1)); p.addLine(to: CGPoint(x: r.maxX - 1, y: r.maxY - 1))
+            p.move(to: CGPoint(x: r.maxX - 1, y: r.minY + 1)); p.addLine(to: CGPoint(x: r.minX + 1, y: r.maxY - 1))
+        }
+        return p
+    }
+}
+
+/// Draws the knob mark in like a pen stroke.
+private struct Scribble: ViewModifier {
+    @State private var drawn = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    func body(content: Content) -> some View {
+        content
+            .mask(alignment: .leading) { Rectangle().frame(width: drawn || still ? nil : 0) }
+            .onAppear { withAnimation(.easeOut(duration: 0.25).delay(0.12)) { drawn = true } }
     }
 }
 

@@ -58,7 +58,7 @@ struct SettingsView: View {
                     section("permissions") {
                         PermissionRow(title: "see the screen", ok: Permissions.screen, action: Permissions.askScreen)
                         PermissionRow(title: "scroll + hear the hotkey", ok: Permissions.accessibility, action: Permissions.askAccessibility)
-                        PermissionRow(title: "catch ⌥⇧1 / 2 / 3", ok: Permissions.keys, action: Permissions.askKeys)
+                        PermissionRow(title: "catch ⌥⇧1 / 2 / 3", ok: Shortcuts.running, action: Permissions.askKeys)
                     }
                     Text("made by Meet Mangaonkar").font(Fonts.script(13)).foregroundStyle(Ink.graphite).frame(maxWidth: .infinity)
                 }

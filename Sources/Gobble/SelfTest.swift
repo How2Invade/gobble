@@ -100,7 +100,13 @@ enum SelfTest {
         let m2 = MascotModel(); m2.shown = true; m2.offer = [out.appendingPathComponent("test.png")]
         snap(MascotView(model: m2, act: { _ in }, acceptOffer: { _ in }), "mascot-offer", out)
         snap(BellyView(model: model, close: {}), "belly", out)
-        snap(SettingsView(), "settings", out)
+        snap(HStack(spacing: 20) {
+            ForEach([true, false], id: \.self) { on in
+                KnobMark(on: on).stroke(Ink.pencil, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                    .frame(width: 10, height: 10).frame(width: 26, height: 20)
+                    .sketched(radius: 5, fill: on ? Ink.highlighter : Ink.wash, width: 1.4, seed: 3)
+            }
+        }.padding(20).background(Ink.paper), "knobs", out)
         snap(OnboardingView(done: {}), "onboarding", out)
         let hm = CaptureHUDModel(); hm.frames = 7; hm.height = 5321; hm.frameHeight = 1600; hm.pages = true
         snap(CaptureHUDView(model: hm, stop: {}, cancel: {}), "hud", out)

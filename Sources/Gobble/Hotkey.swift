@@ -106,6 +106,7 @@ enum Shortcuts {
     private static var tap: CFMachPort?
     private static var retry: Timer?
     static var onPress: ((DialAction) -> Void)?
+    static var running: Bool { tap != nil }
 
     static func sync() { Prefs.shared.shortcuts ? start() : stop() }
 
