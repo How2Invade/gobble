@@ -40,10 +40,18 @@ struct SettingsView: View {
                         }
                         Text("slow sites that load stuff while you scroll like a longer wait").font(Fonts.hand(11)).foregroundStyle(Ink.graphite)
                     }
+                    section("shortcuts") {
+                        row("use shortcuts", $p.shortcuts)
+                        if p.shortcuts {
+                            ForEach(Shortcuts.actions) { a in
+                                HStack { Text(a.label).font(Fonts.hand(14)); Spacer(); ShortcutField(action: a) }
+                            }
+                            Text("click one, then press the new keys. esc cancels, ⌫ clears").font(Fonts.hand(11)).foregroundStyle(Ink.graphite)
+                        }
+                    }
                     section("little things") {
                         row("copy shots to clipboard", $p.copyToClipboard)
                         row("tuck me away when idle", $p.autoTuck)
-                        row("⌥⇧1 / 2 / 3 for snap, long, page", $p.shortcuts)
                         row("sounds", $p.playSounds)
                         row("show me in the menu bar", $p.showMenuBarIcon)
                         row("open at login", $p.launchAtLogin)
@@ -58,7 +66,7 @@ struct SettingsView: View {
                     section("permissions") {
                         PermissionRow(title: "see the screen", ok: Permissions.screen, action: Permissions.askScreen)
                         PermissionRow(title: "scroll + hear the hotkey", ok: Permissions.accessibility, action: Permissions.askAccessibility)
-                        PermissionRow(title: "catch ⌥⇧1 / 2 / 3", ok: Shortcuts.running, action: Permissions.askKeys)
+                        PermissionRow(title: "catch shortcuts", ok: Shortcuts.running, action: Permissions.askKeys)
                     }
                     Text("made by Meet Mangaonkar").font(Fonts.script(13)).foregroundStyle(Ink.graphite).frame(maxWidth: .infinity)
                 }
@@ -423,5 +431,68 @@ final class OutlineView: NSView {
         let r = bounds.insetBy(dx: 4, dy: 4)
         Doodle.sketchRect(r, color: NSColor(red: 1, green: 0.89, blue: 0.36, alpha: 0.9), width: 4, seed: 8)
         Doodle.sketchRect(r, color: Ink.nsPencil, width: 1.6, seed: 2)
+    }
+}
+
+/// Click, then press a combo. Esc cancels, delete clears.
+struct ShortcutField: View {
+    let action: DialAction
+    @ObservedObject private var p = Prefs.shared
+    @State private var listening = false
+    @State private var monitor: Any?
+    @State private var shake = 0
+
+    var body: some View {
+        Button { listening ? stop() : start() } label: {
+            Text(listening ? "press keys…" : (p.keys[action.rawValue]?.label ?? "none"))
+                .font(Fonts.hand(14))
+                .foregroundStyle(listening || p.keys[action.rawValue] == nil ? Ink.graphite : Ink.pencil)
+                .frame(minWidth: 92, minHeight: 30)
+                .padding(.horizontal, 8)
+                .sketched(radius: 7, fill: listening ? Ink.highlighter.opacity(0.6) : Ink.paper, width: 1.5, seed: 14)
+                .contentShape(Rectangle())
+                .modifier(Shake(amount: CGFloat(shake)))
+                .animation(.spring(response: 0.3, dampingFraction: 0.6), value: listening)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(action.label) shortcut")
+        .onDisappear(perform: stop)
+    }
+
+    private func start() {
+        listening = true
+        Shortcuts.paused = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+            let plain = e.modifierFlags.intersection(KeyCombo.mask).isEmpty
+            if e.keyCode == 53 { stop() }                                       // esc
+            else if plain && (e.keyCode == 51 || e.keyCode == 117) { set(nil) } // delete clears
+            else if let c = KeyCombo(e) { set(c) }
+            else { withAnimation(.linear(duration: 0.3)) { shake += 1 } }      // needs ⌘ ⌥ or ⌃
+            return nil
+        }
+    }
+
+    private func set(_ c: KeyCombo?) {
+        var k = p.keys
+        if let c { for (a, old) in k where old == c { k[a] = nil } } // one combo, one job
+        k[action.rawValue] = c
+        p.keys = k
+        stop()
+    }
+
+    private func stop() {
+        if let m = monitor { NSEvent.removeMonitor(m) }
+        monitor = nil
+        listening = false
+        Shortcuts.paused = false
+    }
+}
+
+/// little side to side wiggle for "nope"
+private struct Shake: GeometryEffect {
+    var amount: CGFloat
+    var animatableData: CGFloat { get { amount } set { amount = newValue } }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 5 * sin(amount * .pi * 4), y: 0))
     }
 }

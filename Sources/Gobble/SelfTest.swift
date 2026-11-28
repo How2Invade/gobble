@@ -114,6 +114,9 @@ enum SelfTest {
         let m2 = MascotModel(); m2.shown = true; m2.offer = [out.appendingPathComponent("test.png")]
         snap(MascotView(model: m2, act: { _ in }, acceptOffer: { _ in }), "mascot-offer", out)
         snap(BellyView(model: model, close: {}), "belly", out)
+        snap(VStack(alignment: .leading, spacing: 8) {
+            ForEach(Shortcuts.actions) { a in HStack { Text(a.label).font(Fonts.hand(14)); Spacer(); ShortcutField(action: a) } }
+        }.frame(width: 300).padding(20).background(Ink.paper), "shortcuts", out)
         snap(HStack(spacing: 20) {
             ForEach([true, false], id: \.self) { on in
                 KnobMark(on: on).stroke(Ink.pencil, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))

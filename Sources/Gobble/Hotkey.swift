@@ -98,11 +98,12 @@ final class DoubleTapMonitor {
     }
 }
 
-/// ⌥⇧1 snap, ⌥⇧2 long shot, ⌥⇧3 page shot, from anywhere.
-/// macOS 15 refuses ⌥⇧ hotkeys the normal way, so we catch the keys with an event tap (needs accessibility + input monitoring).
+/// Snap, long shot and page shot keys (⌥⇧1/2/3 unless changed in settings), from anywhere.
+/// macOS 15 refuses ⌥ hotkeys the normal way, so we catch the keys with an event tap (needs accessibility + input monitoring).
 @MainActor
 enum Shortcuts {
-    private static let keys: [Int64: DialAction] = [18: .shot, 19: .long, 20: .pages] // 1 2 3
+    static let actions: [DialAction] = [.shot, .long, .pages]
+    static var paused = false // while settings is recording a new combo
     private static var tap: CFMachPort?
     private static var retry: Timer?
     static var onPress: ((DialAction) -> Void)?
@@ -129,6 +130,13 @@ enum Shortcuts {
         CGEvent.tapEnable(tap: t, enable: true)
     }
 
+    /// shows the current combo on a menu item
+    static func label(_ item: NSMenuItem, _ a: DialAction) {
+        let k = Prefs.shared.shortcuts ? Prefs.shared.keys[a.rawValue] : nil
+        item.keyEquivalent = k?.char ?? ""
+        item.keyEquivalentModifierMask = k?.flags ?? []
+    }
+
     static func stop() {
         retry?.invalidate(); retry = nil
         if let tap { CGEvent.tapEnable(tap: tap, enable: false); CFMachPortInvalidate(tap) }
@@ -141,9 +149,10 @@ enum Shortcuts {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return false
         }
-        let mods = e.flags.intersection([.maskShift, .maskAlternate, .maskCommand, .maskControl])
-        guard type == .keyDown, mods == [.maskShift, .maskAlternate],
-              let a = keys[e.getIntegerValueField(.keyboardEventKeycode)] else { return false }
+        let code = e.getIntegerValueField(.keyboardEventKeycode)
+        let keys = Prefs.shared.keys
+        guard type == .keyDown, !paused,
+              let a = actions.first(where: { keys[$0.rawValue]?.matches(code: code, flags: e.flags) == true }) else { return false }
         if e.getIntegerValueField(.keyboardEventAutorepeat) == 0 { DispatchQueue.main.async { onPress?(a) } }
         return true
     }

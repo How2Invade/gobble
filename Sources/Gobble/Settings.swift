@@ -60,6 +60,7 @@ final class Prefs: ObservableObject {
     @Published var playSounds: Bool { didSet { d.set(playSounds, forKey: "sounds") } }
     @Published var autoTuck: Bool { didSet { d.set(autoTuck, forKey: "autoTuck") } }
     @Published var shortcuts: Bool { didSet { d.set(shortcuts, forKey: "shortcuts"); Task { @MainActor in Shortcuts.sync() } } }
+    @Published var keys: [String: KeyCombo] { didSet { d.set(try? JSONEncoder().encode(keys), forKey: "keys") } } // dial action -> combo
     @Published var pageMargin: Double { didSet { d.set(pageMargin, forKey: "margin") } }
     @Published var scrollDelay: Double { didSet { d.set(scrollDelay, forKey: "scrollDelay") } }
     @Published var saveFolder: URL { didSet { d.set(saveFolder.path, forKey: "folder") } }
@@ -82,6 +83,7 @@ final class Prefs: ObservableObject {
         playSounds = d.bool(forKey: "sounds")
         autoTuck = d.bool(forKey: "autoTuck")
         shortcuts = d.bool(forKey: "shortcuts")
+        keys = d.data(forKey: "keys").flatMap { try? JSONDecoder().decode([String: KeyCombo].self, from: $0) } ?? KeyCombo.defaults
         pageMargin = d.double(forKey: "margin")
         scrollDelay = d.double(forKey: "scrollDelay")
         if let p = d.string(forKey: "folder") {
@@ -91,6 +93,45 @@ final class Prefs: ObservableObject {
             saveFolder = pics.appendingPathComponent("Gobble")
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+}
+
+/// A shortcut: one key plus at least ⌘, ⌥ or ⌃.
+struct KeyCombo: Codable, Equatable {
+    var code: UInt16
+    var mods: UInt   // NSEvent.ModifierFlags bits, same bits CGEventFlags uses
+    var char: String // what the key types on its own, for labels and menus
+
+    static let mask: NSEvent.ModifierFlags = [.command, .option, .control, .shift]
+    static let defaults: [String: KeyCombo] = [
+        DialAction.shot.rawValue: KeyCombo(code: 18, mods: NSEvent.ModifierFlags([.option, .shift]).rawValue, char: "1"),
+        DialAction.long.rawValue: KeyCombo(code: 19, mods: NSEvent.ModifierFlags([.option, .shift]).rawValue, char: "2"),
+        DialAction.pages.rawValue: KeyCombo(code: 20, mods: NSEvent.ModifierFlags([.option, .shift]).rawValue, char: "3"),
+    ]
+    private static let names: [UInt16: String] = [49: "space", 36: "↩", 48: "⇥", 51: "⌫", 117: "⌦", 123: "←", 124: "→", 125: "↓", 126: "↑",
+                                                  122: "F1", 120: "F2", 99: "F3", 118: "F4", 96: "F5", 97: "F6", 98: "F7", 100: "F8"]
+
+    init(code: UInt16, mods: UInt, char: String) { self.code = code; self.mods = mods; self.char = char }
+
+    /// nil if there's no ⌘ ⌥ or ⌃, plain keys would get in the way of typing
+    init?(_ e: NSEvent) {
+        let m = e.modifierFlags.intersection(Self.mask)
+        guard !m.intersection([.command, .option, .control]).isEmpty else { return nil }
+        code = e.keyCode
+        mods = m.rawValue
+        char = (e.characters(byApplyingModifiers: []) ?? "").lowercased()
+    }
+
+    var flags: NSEvent.ModifierFlags { NSEvent.ModifierFlags(rawValue: mods) }
+
+    var label: String {
+        let f = flags
+        let m = (f.contains(.control) ? "⌃" : "") + (f.contains(.option) ? "⌥" : "") + (f.contains(.shift) ? "⇧" : "") + (f.contains(.command) ? "⌘" : "")
+        return m + (Self.names[code] ?? char.uppercased())
+    }
+
+    func matches(code c: Int64, flags f: CGEventFlags) -> Bool {
+        UInt16(c) == code && UInt(f.rawValue) & Self.mask.rawValue == mods
     }
 }
 

@@ -18,7 +18,7 @@ Double tap <kbd>⌥ option</kbd> anywhere and he pops up. Tap him and you get a 
 - **copy text**: grab the words out of any shot, straight to your clipboard.
 - **sketchbook**: everything you've taken, in a clean grid or list, grouped by day. Search finds words *inside* your screenshots. Filter, star, rename, combine, export.
 
-Or skip him: <kbd>⌥⇧1</kbd> snap, <kbd>⌥⇧2</kbd> long shot, <kbd>⌥⇧3</kbd> page shot. You can turn these off in settings.
+Or skip him: <kbd>⌥⇧1</kbd> snap, <kbd>⌥⇧2</kbd> long shot, <kbd>⌥⇧3</kbd> page shot. Change them or turn them off in settings.
 
 Click his face for the dial (or press 1 to 6), double click it to jump to the sketchbook, right click for a menu. Poke him a few times and see what happens.
 

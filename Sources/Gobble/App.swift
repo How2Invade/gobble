@@ -97,22 +97,22 @@ final class AppController: NSObject, NSApplicationDelegate {
                 let i = NSMenuItem(title: t, action: #selector(menuPick(_:)), keyEquivalent: key)
                 i.target = self
                 i.representedObject = a?.rawValue
-                if Int(key) != nil { i.keyEquivalentModifierMask = [.option, .shift] }
                 m.addItem(i)
             }
             let summon = NSMenuItem(title: "Call Gobble  (double tap \(Prefs.shared.trigger.label))", action: #selector(summon), keyEquivalent: "")
             summon.target = self
             m.addItem(summon)
             m.addItem(.separator())
-            add("Snap an Area", "1", .shot)
-            add("Long Shot", "2", .long)
-            add("Page Shot (PDF)", "3", .pages)
+            add("Snap an Area", "", .shot)
+            add("Long Shot", "", .long)
+            add("Page Shot (PDF)", "", .pages)
             m.addItem(.separator())
             add("Sketchbook", "", .library)
             add("Settings…", ",", .settings)
             m.addItem(.separator())
             let q = NSMenuItem(title: "Quit Gobble", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             m.addItem(q)
+            m.delegate = self
             item.menu = m
             statusItem = item
         } else if let s = statusItem {
@@ -309,6 +309,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             let m = NSMenu(title: title)
             items.forEach { m.addItem($0) }
+            m.delegate = self
             holder.submenu = m
             main.addItem(holder)
         }
@@ -332,9 +333,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             item("Quit Gobble", #selector(NSApplication.terminate(_:)), "q"),
         ])
         menu("File", [
-            pick("Snap an Area", .shot, "1", [.option, .shift]),
-            pick("Long Shot", .long, "2", [.option, .shift]),
-            pick("Page Shot", .pages, "3", [.option, .shift]),
+            pick("Snap an Area", .shot),
+            pick("Long Shot", .long),
+            pick("Page Shot", .pages),
             .separator(),
             pick("Sketchbook", .library, "o"),
             item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
@@ -391,5 +392,14 @@ final class AppController: NSObject, NSApplicationDelegate {
         task.arguments = ["-c", "sleep 0.6; open \"\(path)\""]
         try? task.run()
         NSApp.terminate(nil)
+    }
+}
+
+extension AppController: NSMenuDelegate {
+    // keeps the snap / long / page items showing whatever shortcut is set
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        for i in menu.items {
+            if let r = i.representedObject as? String, let a = DialAction(rawValue: r), Shortcuts.actions.contains(a) { Shortcuts.label(i, a) }
+        }
     }
 }
