@@ -791,6 +791,7 @@ struct ShotMenu: View {
         Button("copy") { st.copy(targets) }
         Button("copy text") { Clip.copyText(targets) { ok in st.flash(ok ? "copied the text" : "no text in there") } }
         Button("pin to screen") { Pins.pin(targets) }
+        Button("mark up…") { AppController.shared.showMarkup(shot) }.disabled(targets.count > 1)
         Menu("save as…") { ForEach(ExportFormat.allCases) { f in Button(f == .docx ? "Word (.docx)" : f.label) { st.export(targets, f) } } }
         Button("feed to Gobble") { st.feed(targets) }
         Button("show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(targets.map { Library.shared.url($0) }) }

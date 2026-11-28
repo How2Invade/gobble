@@ -55,6 +55,21 @@ enum SelfTest {
             } else { log("✗ stitch sidebar: no result") }
         }
 
+        // markup: arrow, box and highlighter baked into a copy
+        do {
+            let base = frame(page: fakePage(width: 900, height: 900, gaps: false), offset: 0, view: 600, header: 50, footer: 0)
+            let red = NSColor(Ink.redPencil).cgColor
+            let marks = [Mark(tool: .highlight, color: red, points: [CGPoint(x: 60, y: 130), CGPoint(x: 300, y: 132), CGPoint(x: 420, y: 128)]),
+                         Mark(tool: .box, color: red, points: [CGPoint(x: 500, y: 200), CGPoint(x: 820, y: 380)]),
+                         Mark(tool: .arrow, color: NSColor(Ink.bluePencil).cgColor, points: [CGPoint(x: 200, y: 520), CGPoint(x: 480, y: 300)])]
+            if let got = MarkDrawer.render(base, marks) {
+                let diff = meanDiff(got, base)
+                log("\(got.width == base.width && diff > 0.5 ? "✓" : "✗") markup: changed \(String(format: "%.2f", diff))")
+                try? Exporter.writePNG(got, to: out.appendingPathComponent("markup.png"))
+                snap(MarkupView(shot: Shot(file: "test.png", kind: .shot, created: Date(), title: "Shot test"), image: base, close: {}).frame(width: 900, height: 560), "markup", out)
+            } else { log("✗ markup: no image") }
+        }
+
         // 2. page cutting should land in white space, not through text
         let tall = fakePage(width: 900, height: 5200, gaps: true)
         let cuts = Paginator.cuts(for: tall, pageHeight: 1270)

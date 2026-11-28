@@ -24,6 +24,7 @@ struct PeekView: View {
                     Spacer(minLength: 12)
                     Button("open") { st.open(shot) }.buttonStyle(SketchButtonStyle(seed: 3, size: 13))
                     CopyTextButton(shots: [shot], size: 13)
+                    Button("mark up") { AppController.shared.showMarkup(shot) }.buttonStyle(SketchButtonStyle(seed: 2, size: 13))
                     Button("pin") { Pins.pin([shot]) }.buttonStyle(SketchButtonStyle(seed: 4, size: 13))
                     DownloadBar(st: st, list: [shot], size: 13)
                     Button { st.togglePeek() } label: {

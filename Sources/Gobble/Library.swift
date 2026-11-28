@@ -86,9 +86,9 @@ final class Library: ObservableObject {
     private func uniqueURL(_ name: String, _ ext: String) -> URL { Exporter.freeURL(folder, name, ext) }
 
     @discardableResult
-    func addImage(_ img: CGImage, kind: ShotKind) throws -> Shot {
+    func addImage(_ img: CGImage, kind: ShotKind, title: String? = nil) throws -> Shot {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = "\(kind == .long ? "Long Shot" : "Shot") \(Exporter.stamp)"
+        let name = title ?? "\(kind == .long ? "Long Shot" : "Shot") \(Exporter.stamp)"
         let u = uniqueURL(name, "png")
         try Exporter.writePNG(img, to: u)
         let s = Shot(file: u.lastPathComponent, kind: kind, created: Date(), title: name)

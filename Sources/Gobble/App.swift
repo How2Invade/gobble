@@ -22,6 +22,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var libraryWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
+    private var markupWindow: NSWindow?
 
     private var session: ScrollSession?
     private var hud: FloatingPanel?
@@ -298,7 +299,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private func windowClosed() {
         DispatchQueue.main.async {
-            let open = [self.libraryWindow, self.settingsWindow, self.onboardingWindow].contains { $0?.isVisible == true }
+            let open = [self.libraryWindow, self.settingsWindow, self.onboardingWindow, self.markupWindow].contains { $0?.isVisible == true }
             if !open { NSApp.setActivationPolicy(.accessory) }
         }
     }
@@ -366,6 +367,23 @@ final class AppController: NSObject, NSApplicationDelegate {
     func showSettings() {
         if settingsWindow == nil { settingsWindow = makeWindow("Gobble Settings", SettingsView(), size: CGSize(width: 460, height: 640), resizable: false) }
         present(settingsWindow)
+    }
+
+    func showMarkup(_ shot: Shot) {
+        guard let img = Library.shared.fullImage(shot) else { NSSound.beep(); return }
+        markupWindow?.close()
+        // fit the shot on screen, toolbar on top
+        let vf = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        let s = Exporter.imageScale(img)
+        let iw = CGFloat(img.width) / s, ih = CGFloat(img.height) / s
+        let k = min(1, (vf.width * 0.8 - 36) / iw, (vf.height * 0.85 - 110) / ih)
+        let size = CGSize(width: max(720, iw * k + 36), height: max(420, ih * k + 110))
+        let w = makeWindow("Mark up", MarkupView(shot: shot, image: img, close: { [weak self] in self?.markupWindow?.close() }),
+                           size: size, resizable: true)
+        w.setFrameAutosaveName("") // always fit the new shot
+        w.center()
+        markupWindow = w
+        present(w)
     }
 
     func showOnboarding() {
