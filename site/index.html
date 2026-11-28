@@ -75,7 +75,7 @@ nav .links a.text:hover { color: var(--ink); }
 @media (max-width: 760px) { nav .links a.text { display: none; } nav .links { gap: 10px; } .logo span { display: none; } }
 
 /* hero */
-.hero { min-height: 100svh; display: grid; align-items: center; padding: 120px 0 60px; position: relative; }
+.hero { min-height: 90svh; display: grid; align-items: center; padding: 120px 0 60px; position: relative; }
 .hero .wrap { display: grid; grid-template-columns: 1.1fr .9fr; gap: 40px; align-items: center; }
 .eyebrow { display: inline-block; font-size: .95rem; color: var(--graphite); margin-bottom: 18px; }
 .eyebrow b { color: var(--ink); font-weight: 400; }
@@ -116,10 +116,6 @@ h1 .under path { stroke: var(--red); stroke-width: 4; fill: none; stroke-linecap
 .paperbit i:nth-child(2) { width: 70%; } .paperbit i.c { height: 32px; background: var(--hl); opacity: .8; }
 .doodle { width: 40px; height: 40px; color: var(--ink); opacity: .75; }
 
-.scrollcue { position: absolute; left: 50%; bottom: 22px; translate: -50% 0; color: var(--graphite); font-size: .95rem; display: grid; justify-items: center; gap: 2px; }
-.scrollcue svg { width: 22px; height: 40px; animation: nudge 2s ease-in-out infinite; }
-.scrollcue path { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-@keyframes nudge { 50% { transform: translateY(6px); } }
 @keyframes cue { 0% { transform: scaleY(0); } 50% { transform: scaleY(1); } 100% { transform: scaleY(1); opacity: 0; } }
 
 @media (max-width: 860px) {
@@ -128,11 +124,10 @@ h1 .under path { stroke: var(--red); stroke-width: 4; fill: none; stroke-linecap
   .paperbit { scale: .7; } .doodle { scale: .75; }
   .hero { padding-top: 96px; }
   .lede { margin-inline: auto; } .ctas { justify-content: center; }
-  .scrollcue { display: none; }
 }
 
 /* sections */
-section { position: relative; padding: clamp(80px, 12vw, 150px) 0; }
+section { position: relative; padding: clamp(56px, 7vw, 100px) 0; }
 .kicker { font-size: 1rem; color: var(--red); margin-bottom: 10px; display: block; }
 h2 { font-family: Apple, cursive; font-weight: 400; font-size: clamp(2rem, 4.2vw, 3.3rem); line-height: 1.35; margin-bottom: 18px; }
 .sub { color: var(--graphite); font-size: 1.15rem; max-width: 36em; }
@@ -203,7 +198,7 @@ h2 { font-family: Apple, cursive; font-weight: 400; font-size: clamp(2rem, 4.2vw
 .file { position: absolute; width: 40px; height: 50px; --fill: #fff; --r: 4px; z-index: 5; transition: transform .8s var(--ease), opacity .3s .6s; font-size: .6rem; display: grid; place-items: end center; padding-bottom: 4px; }
 
 /* long shot scroll story */
-.story { height: 340vh; padding: 0; }
+.story { height: 230vh; padding: 0; }
 .story .pin { position: sticky; top: 0; height: 100svh; display: grid; align-items: center; overflow: hidden; }
 .story .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 50px; align-items: center; }
 .story .copy h2 { margin-top: 6px; }
@@ -231,7 +226,7 @@ h2 { font-family: Apple, cursive; font-weight: 400; font-size: clamp(2rem, 4.2vw
 .strip .once { height: 34px; background: var(--blue); margin: -50px -22px 16px; color: #fff; font-size: .8rem; display: flex; align-items: center; padding: 0 14px; }
 .tag { position: absolute; bottom: -34px; left: 0; right: 0; text-align: center; color: var(--graphite); font-size: .9rem; }
 @media (max-width: 860px) {
-  .story { height: 300vh; }
+  .story { height: 210vh; }
   .story .wrap { grid-template-columns: 1fr; gap: 26px; }
   .story .copy { text-align: center; } .steps { display: none; }
   .twin { margin-top: 48px; } .snote { font-size: .95rem; }
@@ -257,7 +252,7 @@ h2 { font-family: Apple, cursive; font-weight: 400; font-size: clamp(2rem, 4.2vw
 @media (max-width: 560px) { .tall { width: 36%; right: 18px; } .feat.big { min-height: 260px; padding: 26px; } } .feat.big p { font-size: 1.15rem; color: var(--ink); }
 .feat.big:hover { --fill: var(--hl); }
 @media (max-width: 1000px) { .grid { grid-template-columns: repeat(2, 1fr); } .feat.big { grid-row: auto; min-height: 240px; } }
-@media (max-width: 560px) { .grid { grid-template-columns: 1fr; } .feat.big { grid-column: auto; } }
+@media (max-width: 560px) { .grid { gap: 12px; } .feat { padding: 18px 16px; } .feat svg { width: 38px; height: 38px; margin-bottom: 8px; } .feat h3 { font-size: 1.05rem; } .feat p { font-size: .85rem; } }
 
 /* marquee of what he eats */
 .eats { padding: 40px 0; overflow: hidden; border-block: 1.5px dashed rgba(41,38,31,.25); }
@@ -354,13 +349,10 @@ body.demo .desk { margin-top: 0; }
       <div class="floaty sketch paperbit" data-speed="-.18" style="left:-4%;top:12%;rotate:-8deg"><i></i><i></i><i class="c"></i><i></i></div>
       <div class="floaty sketch paperbit" data-speed=".22" style="right:-2%;bottom:10%;rotate:7deg;width:80px;height:98px"><i></i><i class="c"></i><i></i><i></i></div>
       <svg class="floaty doodle" data-speed="-.35" style="right:6%;top:6%" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 4v32M4 20h32M9 9l22 22M31 9L9 31"/></svg>
-      <svg class="floaty doodle" data-speed=".4" style="left:4%;bottom:14%;color:var(--red)" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 22c6-12 10 12 16 0s10 12 16 0"/></svg>
-      <svg class="floaty doodle" data-speed="-.25" style="left:44%;bottom:-2%;color:var(--blue);width:30px" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="20" cy="20" r="12"/></svg>
       <div class="hint"><span>psst, click him</span><svg viewBox="0 0 74 58"><path d="M4 4c24 2 46 14 56 42M60 46l-11-5M60 46l3-12"/></svg></div>
       <div class="face" id="face" role="button" tabindex="0" aria-label="Gobble, click him"><img src="assets/img/idle.webp" alt="Gobble, a doodle of Meet's face" width="320" height="348"></div>
     </div>
   </div>
-  <div class="scrollcue">scroll<svg viewBox="0 0 22 40"><path d="M11 2c-3 10 3 20 0 34M11 36l-7-8M11 36l6-9"/></svg></div>
 </header>
 
 <div class="eats" aria-hidden="true"><div class="track" id="eats"></div></div>
@@ -567,15 +559,28 @@ addEventListener("pointermove", e => {
   const r = stage.getBoundingClientRect(), dx = (e.clientX - (r.left + r.width / 2)) / innerWidth, dy = (e.clientY - (r.top + r.height / 2)) / innerHeight;
   lookX = dx; lookY = dy; face.style.transform = `translate(${dx * 26}px, ${dy * 20}px) rotate(${dx * 9}deg)`;
 }, { passive: true });
-async function chomp() {
-  face.classList.remove("boing"); void face.offsetWidth; face.classList.add("boing");
-  burst(face, 18);
-  for (let i = 0; i < 4; i++) { setMood(i % 2 ? "munch" : "chomp"); await wait(110); }
-  setMood("happy"); await wait(700); setMood("idle");
+// one thing per click, in turn
+const spring = "cubic-bezier(.34,1.56,.64,1)";
+const moves = [
+  { mood: "munch", hold: 750, frames: [{ scale: "1" }, { scale: "1.06" }, { scale: "1.04" }, { scale: "1" }] },             // opens his mouth
+  { mood: "happy", hold: 900, frames: [{ translate: "0 0" }, { translate: "0 -16px" }, { translate: "0 0" }, { translate: "0 -5px" }, { translate: "0 0" }] }, // happy hop
+  { mood: "chomp", hold: 500, frames: [{ scale: "1 1" }, { scale: "1.09 .9" }, { scale: ".97 1.04" }, { scale: "1 1" }] },     // a big bite
+  { mood: "idle", hold: 650, frames: [{ rotate: "0deg" }, { rotate: "-9deg" }, { rotate: "8deg" }, { rotate: "-4deg" }, { rotate: "0deg" }] }, // shakes his head
+  { mood: "blink", hold: 1100, frames: [{ rotate: "0deg", translate: "0 0" }, { rotate: "7deg", translate: "0 6px" }, { rotate: "7deg", translate: "0 6px" }, { rotate: "0deg", translate: "0 0" }] }, // dozes off
+];
+let turn = 0, back;
+function react(el, setFace) {
+  const m = moves[turn++ % moves.length];
+  el.getAnimations().forEach(a => a.id === "move" && a.cancel());
+  clearTimeout(back); setFace(m.mood);
+  if (!still) el.animate(m.frames, { duration: m.hold, easing: "ease-in-out", id: "move" });
+  back = setTimeout(() => setFace("idle"), m.hold);
 }
-face.addEventListener("click", chomp);
-face.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); chomp(); } });
-$("#bye").addEventListener("click", e => { burst(e.currentTarget, 30); e.currentTarget.animate([{ transform: "scale(1)" }, { transform: "scale(1.15,.88)" }, { transform: "scale(.95,1.05)" }, { transform: "scale(1)" }], { duration: 500, easing: "cubic-bezier(.34,1.56,.64,1)" }); });
+const poke = () => react(faceImg, setMood);
+face.addEventListener("click", poke);
+face.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); poke(); } });
+const bye = $("#bye");
+bye.addEventListener("click", () => react(bye, m => bye.src = img(m === "idle" ? "happy" : m)));
 
 /* what he eats */
 const eats = ["screenshots", "long pages", "PDFs", "receipts", "chat threads", "docs", "tweets", "recipes", "invoices", "code", "notes"];
