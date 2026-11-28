@@ -158,12 +158,12 @@ h2 { font-family: Apple, cursive; font-weight: 400; font-size: clamp(2rem, 4.2vw
 .dialbtn {
   position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; z-index: 3; display: grid; place-items: center;
   --fill: var(--paper); --r: 50%; transform: translate(0, 0) scale(.2); opacity: 0; transition: transform .5s var(--spring), opacity .3s;
-  transition-delay: calc(var(--i) * 40ms);
+  transition-delay: calc(var(--i) * 40ms); pointer-events: none;
 }
 .dialbtn svg { width: 30px; height: 30px; }
 .dialbtn em { position: absolute; top: 100%; margin-top: 6px; font-style: normal; font-size: .82rem; white-space: nowrap; background: rgba(247,242,234,.95); padding: 0 .6em; border-radius: 99px; border: 1px solid rgba(41,38,31,.2); }
 .dialbtn:hover { --fill: var(--hl); }
-.open .dialbtn { opacity: 1; transform: translate(calc(cos(var(--a)) * var(--rad)), calc(sin(var(--a)) * var(--rad))) scale(1); }
+.open .dialbtn { pointer-events: auto; opacity: 1; transform: translate(calc(cos(var(--a)) * var(--rad)), calc(sin(var(--a)) * var(--rad))) scale(1); }
 .try .desk { --rad: 150px; }
 @media (max-width: 640px) { .try .desk { --rad: 96px; aspect-ratio: 3 / 4; } .dialbtn { width: 50px; height: 50px; margin: -25px 0 0 -25px; } .dialbtn svg { width: 24px; height: 24px; } .mini { width: 84px; } .dialbtn em { font-size: .72rem; } }
 
