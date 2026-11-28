@@ -11,6 +11,7 @@ snap anything · scroll whole pages into one picture · turn it all into PDFs</p
   <a href="https://github.com/How2Invade/gobble/releases/latest/download/Gobble.dmg"><img src="https://img.shields.io/badge/download-Gobble.dmg-ffe35c?style=for-the-badge&labelColor=29261f" alt="Download Gobble.dmg"></a>
   <a href="#install"><img src="https://img.shields.io/badge/brew-install-f7f2ea?style=for-the-badge&labelColor=29261f" alt="brew install"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B-f7f2ea?style=for-the-badge&labelColor=29261f" alt="macOS 14+">
+  <a href="https://gobble.meetmangaonkar.me"><img src="https://img.shields.io/badge/website-gobble.meetmangaonkar.me-f7f2ea?style=for-the-badge&labelColor=29261f" alt="website"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f7f2ea?style=for-the-badge&labelColor=29261f" alt="MIT"></a>
 </p>
 
