@@ -226,7 +226,7 @@ struct KnobMark: Shape {
 }
 
 /// Draws the knob mark in like a pen stroke.
-private struct Scribble: ViewModifier {
+struct Scribble: ViewModifier {
     @State private var drawn = false
     @Environment(\.accessibilityReduceMotion) private var still
     func body(content: Content) -> some View {

@@ -23,6 +23,8 @@ Or skip him: <kbd>⌥⇧1</kbd> snap, <kbd>⌥⇧2</kbd> long shot, <kbd>⌥⇧3
 
 Click his face for the dial (or press 1 to 6), double click it to jump to the sketchbook, right click for a menu. Poke him a few times and see what happens.
 
+The first time you open him, a quick tour sets up the permissions and shows you around. You can replay it from settings.
+
 He's not in your dock. He shows up there only while the sketchbook is open, and tucks himself away when you're done.
 
 ## Sketchbook keys

@@ -68,6 +68,8 @@ struct SettingsView: View {
                         PermissionRow(title: "scroll + hear the hotkey", ok: Permissions.accessibility, action: Permissions.askAccessibility)
                         PermissionRow(title: "catch shortcuts", ok: Shortcuts.running, action: Permissions.askKeys)
                     }
+                    Button("replay the welcome tour") { AppController.shared.showOnboarding() }
+                        .buttonStyle(SketchButtonStyle(seed: 15, size: 13)).frame(maxWidth: .infinity)
                     Text("made by Meet Mangaonkar").font(Fonts.script(13)).foregroundStyle(Ink.graphite).frame(maxWidth: .infinity)
                 }
                 .padding(28)
@@ -111,57 +113,6 @@ struct PermissionRow: View {
             Text(title).font(Fonts.hand(13))
             Spacer()
             if !ok { Button("allow") { action() }.buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: title.count, size: 13)) }
-        }
-    }
-}
-
-// MARK: - first run
-
-struct OnboardingView: View {
-    @ObservedObject var p = Prefs.shared
-    @State private var screen = Permissions.screen
-    @State private var ax = Permissions.accessibility
-    let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
-    let done: () -> Void
-
-    var body: some View {
-        ZStack {
-            PaperBackground().ignoresSafeArea()
-            VStack(spacing: 18) {
-                if let f = Art.mascot("happy") {
-                    Image(nsImage: f).resizable().aspectRatio(contentMode: .fit).frame(width: 120).rotationEffect(.degrees(-4))
-                }
-                Text("hi, I'm Gobble").font(Fonts.script(26))
-                Text("I take screenshots, scroll through long pages for you,\nand eat files to turn them into PDFs.")
-                    .font(Fonts.hand(14)).multilineTextAlignment(.center).foregroundStyle(Ink.graphite)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    PermissionRow(title: "let me see the screen", ok: screen, action: Permissions.askScreen)
-                    PermissionRow(title: "let me scroll + hear the hotkey", ok: ax, action: Permissions.askAccessibility)
-                }
-                .padding(16)
-                .sketched(radius: 14, fill: .white.opacity(0.45), seed: 18)
-
-                if screen && ax {
-                    Text("all set! double tap \(p.trigger.label) anywhere").font(Fonts.hand(15))
-                        .padding(.horizontal, 8).background(Ink.highlighter.opacity(0.6))
-                    Button("let's go") { done() }.buttonStyle(SketchButtonStyle(fill: Ink.highlighter, seed: 3, size: 16))
-                } else {
-                    Text("after allowing screen access macOS may want me to restart").font(Fonts.hand(11)).foregroundStyle(Ink.graphite)
-                    HStack {
-                        Button("restart Gobble") { AppController.relaunch() }.buttonStyle(SketchButtonStyle(seed: 6, size: 13))
-                        Button("later") { done() }.buttonStyle(SketchButtonStyle(seed: 11, size: 13))
-                    }
-                }
-            }
-            .padding(34)
-        }
-        .frame(width: 460, height: 560)
-        .onReceive(timer) { _ in
-            screen = Permissions.screen
-            let nowAx = Permissions.accessibility
-            if nowAx && !ax { AppController.shared.hotkey.start() } // monitors need restarting once trusted
-            ax = nowAx
         }
     }
 }

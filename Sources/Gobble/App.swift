@@ -41,6 +41,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         hotkey.onDoubleTap = { [weak self] in
             guard let self, !self.busy else { return }
+            if self.touring { NotificationCenter.default.post(name: .gobbleTourTap, object: nil); return }
             self.mascot.toggle()
         }
         hotkey.onEscape = { [weak self] in
@@ -51,6 +52,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         hotkey.start()
         Shortcuts.onPress = { [weak self] a in
             guard let self, !self.busy else { return }
+            if self.touring { NotificationCenter.default.post(name: .gobbleTourKey, object: a.rawValue); return }
             self.mascot.hide()
             self.perform(a)
         }
@@ -64,8 +66,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             Task { @MainActor in self?.updateStatusItem() }
         }
 
-        if !Permissions.screen || !Permissions.accessibility || !UserDefaults.standard.bool(forKey: "welcomed") {
-            showOnboarding()
+        if !UserDefaults.standard.bool(forKey: "welcomed") {
+            showOnboarding(from: OnboardStep(rawValue: UserDefaults.standard.integer(forKey: "onboardStep")) ?? .hello)
+        } else if !Permissions.screen || !Permissions.accessibility {
+            showOnboarding(from: .permissions)
         } else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.mascot.show(at: self.screenCenter) }
         }
@@ -143,7 +147,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private func needScreen() -> Bool {
         if Permissions.screen { return true }
         Permissions.askScreen()
-        showOnboarding()
+        showOnboarding(from: .permissions)
         return false
     }
 
@@ -386,16 +390,27 @@ final class AppController: NSObject, NSApplicationDelegate {
         present(w)
     }
 
-    func showOnboarding() {
-        if onboardingWindow == nil {
-            onboardingWindow = makeWindow("Welcome to Gobble", OnboardingView(done: { [weak self] in
-                UserDefaults.standard.set(true, forKey: "welcomed")
-                self?.onboardingWindow?.close()
-                if let c = self?.screenCenter { self?.mascot.show(at: c) }
-            }), size: CGSize(width: 460, height: 560), resizable: false)
-        }
-        present(onboardingWindow)
+    func showOnboarding(from start: OnboardStep = .hello) {
+        if onboardingWindow?.isVisible == true { present(onboardingWindow); return }
+        let size = CGSize(width: 540, height: 690)
+        let w = makeWindow("Welcome to Gobble", OnboardingView(start: start, done: { [weak self] in
+            UserDefaults.standard.set(true, forKey: "welcomed")
+            self?.onboardingWindow?.close()
+            guard let self else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                self.mascot.show(at: self.screenCenter)
+                self.mascot.model.say("hi! I'll be around")
+            }
+        }), size: size, resizable: false)
+        w.setFrameAutosaveName("")
+        w.setContentSize(size)
+        w.center()
+        onboardingWindow = w
+        present(w)
     }
+
+    /// while the tour is open, the hotkeys are for practice
+    private var touring: Bool { onboardingWindow?.isVisible == true }
 
     private func present(_ w: NSWindow?) {
         becomeRegularApp()

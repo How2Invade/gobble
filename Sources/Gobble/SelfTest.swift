@@ -139,7 +139,7 @@ enum SelfTest {
                     .sketched(radius: 5, fill: on ? Ink.highlighter : Ink.wash, width: 1.4, seed: 3)
             }
         }.padding(20).background(Ink.paper), "knobs", out)
-        snap(OnboardingView(done: {}), "onboarding", out)
+        for s in OnboardStep.allCases { snap(OnboardingView(start: s, done: {}), "onboarding-\(s)", out) }
         let hm = CaptureHUDModel(); hm.frames = 7; hm.height = 5321; hm.frameHeight = 1600; hm.pages = true
         snap(CaptureHUDView(model: hm, stop: {}, cancel: {}), "hud", out)
         let fake = Shot(file: "test.png", kind: .pages, created: Date(), title: "Page Shot test", pages: 4)
