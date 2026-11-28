@@ -195,6 +195,30 @@ final class LibraryState: ObservableObject {
 
     /// saves to Downloads in the chosen format, like a browser download
     @discardableResult
+    /// same as download, but straight to the clipboard: paste it in Finder, Mail, Slack or a doc
+    func copyAs(_ list: [Shot]) -> Bool {
+        guard !list.isEmpty else { return false }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Gobble", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dest = Exporter.freeURL(dir, list.count == 1 ? list[0].title : "Gobble \(Exporter.stamp)", format.ext)
+        do {
+            try lib.export(list, as: format, to: dest)
+        } catch {
+            flash("oops: \(error.localizedDescription)")
+            return false
+        }
+        let item = NSPasteboardItem()
+        item.setString(dest.absoluteString, forType: .fileURL)
+        if let data = try? Data(contentsOf: dest) {
+            if format == .pdf { item.setData(data, forType: .pdf) }
+            if format == .png { item.setData(data, forType: .png) }
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects([item])
+        Sound.play("Pop")
+        return true
+    }
+
     func download(_ list: [Shot]) -> Bool {
         guard !list.isEmpty else { return false }
         let dir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
@@ -849,6 +873,7 @@ struct DownloadBar: View {
     let list: [Shot]
     var size: CGFloat = 14
     @State private var done = false
+    @State private var copied = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -866,6 +891,15 @@ struct DownloadBar: View {
             }
             .buttonStyle(SketchButtonStyle(fill: done ? Ink.greenPencil.opacity(0.35) : Ink.highlighter, seed: 44, size: size))
             .accessibilityLabel("download as \(st.format.label)")
+            Button {
+                guard st.copyAs(list) else { return }
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { copied = true }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { withAnimation { copied = false } }
+            } label: {
+                Text(copied ? "✓ copied" : "copy").contentTransition(.opacity)
+            }
+            .buttonStyle(SketchButtonStyle(fill: copied ? Ink.greenPencil.opacity(0.35) : Ink.wash.opacity(0.55), seed: 45, size: size))
+            .accessibilityLabel("copy as \(st.format.label)")
         }
     }
 }
@@ -880,7 +914,6 @@ struct ActionBar: View {
             Text("\(list.count) picked").font(Fonts.hand(14)).foregroundStyle(Ink.pencil).padding(.horizontal, 6)
             DownloadBar(st: st, list: list)
             divider
-            bar("copy") { st.copy(list) }
             CopyTextButton(shots: list)
             bar("pin") { Pins.pin(list) }
             bar("feed Gobble") { st.feed(list) }
